@@ -4,7 +4,7 @@ services:
     environment:
       POSTGRES_DB: warehousepro
       POSTGRES_USER: warehousepro
-      POSTGRES_PASSWORD: warehousepro
+      POSTGRES_PASSWORD: ${WAREHOUSEPRO_DB_PASSWORD:?Set WAREHOUSEPRO_DB_PASSWORD}
     ports:
       - "5432:5432"
     volumes:
@@ -13,7 +13,9 @@ services:
   web:
     build: .
     environment:
-      ConnectionStrings__WarehousePro: Host=postgres;Database=warehousepro;Username=warehousepro;Password=warehousepro
+      ConnectionStrings__WarehousePro: Host=postgres;Database=warehousepro;Username=warehousepro;Password=${WAREHOUSEPRO_DB_PASSWORD:?Set WAREHOUSEPRO_DB_PASSWORD}
+      WarehousePro__InitialAdminEmail: ${WAREHOUSEPRO_INITIAL_ADMIN_EMAIL:?Set WAREHOUSEPRO_INITIAL_ADMIN_EMAIL}
+      WarehousePro__InitialAdminPassword: ${WAREHOUSEPRO_INITIAL_ADMIN_PASSWORD:?Set WAREHOUSEPRO_INITIAL_ADMIN_PASSWORD}
       ASPNETCORE_ENVIRONMENT: Production
     ports:
       - "8080:8080"

@@ -7,5 +7,8 @@ The xUnit suite verifies:
 - Combined employee capacity
 - Deadline risk
 - Missing productivity assumptions
+- Forecasts with future shift starts and overtime capacity
+- Attendance/scheduling qualification rules
+- Transfer approval updates employee and current shift department
 
 Run the suite with `dotnet test tests/WarehousePro.Tests/WarehousePro.Tests.csproj`.

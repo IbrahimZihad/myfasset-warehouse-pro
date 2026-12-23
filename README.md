@@ -18,15 +18,18 @@ These demo credentials are for local Development only. Never use them in a deplo
 
 ## Run with PostgreSQL
 
-Set `ConnectionStrings:WarehousePro` to a PostgreSQL connection string, or use Docker Compose:
+Set `ConnectionStrings:WarehousePro` to a PostgreSQL connection string and, for a fresh database, set `WarehousePro:InitialAdminEmail` and `WarehousePro:InitialAdminPassword` through a secret manager. For Docker Compose, provide the following environment variables before starting:
 
 ```powershell
+$env:WAREHOUSEPRO_DB_PASSWORD = "<strong database password>"
+$env:WAREHOUSEPRO_INITIAL_ADMIN_EMAIL = "admin@example.com"
+$env:WAREHOUSEPRO_INITIAL_ADMIN_PASSWORD = "<strong administrator password>"
 docker compose up --build
 ```
 
 The application listens on `http://localhost:8080`.
 
-Outside Development, PostgreSQL is mandatory. Configure `ConnectionStrings__WarehousePro`; for a fresh database, also configure `WarehousePro__InitialAdminEmail` and `WarehousePro__InitialAdminPassword` through a secret manager. Startup runs EF Core migrations and provisions that administrator only if no users exist. The app does not fall back to in-memory storage outside Development.
+Outside Development, PostgreSQL is mandatory. Startup runs EF Core migrations and provisions the configured administrator only if no users exist. The app does not fall back to in-memory storage outside Development. Compose secrets are supplied via the environment; do not commit them to the repository.
 
 ## Tests
 
