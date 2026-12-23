@@ -16,7 +16,11 @@ public sealed record DepartmentStatus(
     decimal CompletionHours,
     string Status,
     string DeadlineLabel,
-    IReadOnlyCollection<string> Warnings);
+    IReadOnlyCollection<string> Warnings,
+    decimal ExtraEmployeeHours,
+    DateTime? ProjectedCompletionAt,
+    int PresentEmployees,
+    int ScheduledEmployees);
 
 public class WarehouseService(WarehouseDbContext db)
 {
@@ -24,60 +28,65 @@ public class WarehouseService(WarehouseDbContext db)
     {
         var departments = await db.Departments.Where(x => x.IsActive).OrderBy(x => x.Name).ToListAsync(ct);
         var result = new List<DepartmentStatus>();
+        var today = DateTime.Today;
+        var now = DateTime.Now;
 
         foreach (var department in departments)
         {
             var workload = await db.Workloads
-                .Where(x => x.DepartmentId == department.Id)
+                .Where(x => x.DepartmentId == department.Id && x.WorkDate.Date == today)
                 .OrderByDescending(x => x.WorkDate)
                 .FirstOrDefaultAsync(ct);
-            var assignments = workload == null
-                ? new List<EmployeeAssignment>()
-                : await db.EmployeeAssignments
-                    .Include(x => x.Employee)
-                    .Where(x => x.WorkloadId == workload.Id && x.Status != "Ended")
-                    .ToListAsync(ct);
-            var qualified = await db.EmployeeSkills
+            var scheduled = await db.EmployeeShifts
                 .Include(x => x.Employee)
-                .Include(x => x.Department)
-                .Where(x => x.DepartmentId == department.Id && x.IsApproved && x.Employee!.IsActive)
-                .Select(x => x.Employee!)
+                .Include(x => x.Shift)
+                .Where(x => x.DepartmentId == department.Id && x.WorkDate.Date == today && x.Employee!.IsActive)
                 .ToListAsync(ct);
-            var available = qualified.Count(x =>
-                x.Status is EmployeeStatus.Available or EmployeeStatus.Working);
+            var scheduledIds = scheduled.Select(x => x.EmployeeId).ToArray();
+            var skills = await db.EmployeeSkills
+                .Where(x => scheduledIds.Contains(x.EmployeeId) && x.DepartmentId == department.Id && x.IsApproved)
+                .Select(x => x.EmployeeId)
+                .ToListAsync(ct);
+            var qualifiedShifts = scheduled.Where(x => skills.Contains(x.EmployeeId)).ToList();
+            var presentShifts = qualifiedShifts.Where(x =>
+                x.Status is "Present" or "Working" or "OnBreak").ToList();
 
             if (workload == null)
             {
                 result.Add(new DepartmentStatus(department, null, 0, department.MinimumStaffing,
-                    0, available, 0, 0, "No workload", "No deadline", Array.Empty<string>()));
+                    0, presentShifts.Count, 0, 0, "No workload", "No deadline",
+                    Array.Empty<string>(), 0, null, presentShifts.Count, qualifiedShifts.Count));
                 continue;
             }
 
-            var productivities = await db.EmployeeProductivities
-                .Where(x => x.DepartmentId == department.Id &&
-                            assignments.Select(a => a.EmployeeId).Contains(x.EmployeeId))
-                .Select(x => x.AverageColliPerHour)
-                .ToListAsync(ct);
-
-            var remainingHours = GetRemainingProductiveHours();
-            var calculation = WorkloadCalculator.Calculate(
-                workload.OriginalColli,
-                workload.AdditionalColli,
-                workload.CompletedColli,
-                productivities,
-                remainingHours,
-                assignments.Count,
-                workload.Deadline,
-                DateTime.UtcNow);
+            var rates = await db.EmployeeProductivities
+                .Where(x => x.DepartmentId == department.Id && scheduledIds.Contains(x.EmployeeId))
+                .ToDictionaryAsync(x => x.EmployeeId, x => x.AverageColliPerHour, ct);
+            var capacities = presentShifts.Select(x => new EmployeeCapacity(
+                    $"{x.Employee?.FirstName} {x.Employee?.LastName}",
+                    rates.GetValueOrDefault(x.EmployeeId, 100m),
+                    GetRemainingProductiveHours(x, now)))
+                .Where(x => x.RemainingProductiveHours > 0)
+                .ToList();
+            var remaining = Math.Max(0, workload.OriginalColli + workload.AdditionalColli - workload.CompletedColli);
+            var forecast = WorkloadCalculator.Forecast(
+                remaining, capacities, 100m, 7.5m, workload.Deadline, now);
 
             var total = Math.Max(1, workload.OriginalColli + workload.AdditionalColli);
             var progress = (decimal)Math.Min(100, workload.CompletedColli * 100.0 / total);
-            var deadlineLabel = workload.Deadline.ToLocalTime().ToString("HH:mm");
+            var deadlineLabel = workload.Deadline.ToString("HH:mm");
+            var status = remaining == 0 ? "Complete"
+                : !forecast.CanMeetDeadline || forecast.ExtraEmployeeHours > 0 ? "Shortage"
+                : "On track";
+            var warnings = forecast.Warnings.ToList();
+            if (qualifiedShifts.Count > presentShifts.Count)
+                warnings.Add($"{qualifiedShifts.Count - presentShifts.Count} scheduled employee(s) have not been marked present.");
 
-            result.Add(new DepartmentStatus(department, workload, calculation.RemainingColli,
-                calculation.RequiredEmployees, assignments.Count, available,
-                decimal.Round(progress, 1), calculation.ExpectedCompletionHours,
-                calculation.Status, deadlineLabel, calculation.Warnings));
+            result.Add(new DepartmentStatus(department, workload, remaining,
+                forecast.RequiredEmployees, presentShifts.Count, presentShifts.Count,
+                decimal.Round(progress, 1), forecast.ProjectedCompletionHours,
+                status, deadlineLabel, warnings, forecast.ExtraEmployeeHours,
+                forecast.ProjectedCompletionAt, presentShifts.Count, qualifiedShifts.Count));
         }
 
         return result;
@@ -85,7 +94,9 @@ public class WarehouseService(WarehouseDbContext db)
 
     public async Task<int> RecordProgressAsync(Guid workloadId, int completedColli, string? notes, CancellationToken ct = default)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
         var workload = await db.Workloads.FirstOrDefaultAsync(x => x.Id == workloadId, ct)
             ?? throw new InvalidOperationException("Workload not found.");
 
@@ -97,6 +108,7 @@ public class WarehouseService(WarehouseDbContext db)
             throw new InvalidOperationException("Completed colli cannot exceed the workload total.");
 
         workload.CompletedColli = newCompleted;
+        workload.Revision++;
         workload.Status = newCompleted >= total ? WorkloadStatus.Completed : WorkloadStatus.InProgress;
         workload.UpdatedAt = DateTime.UtcNow;
         db.WorkProgresses.Add(new WorkProgress
@@ -113,9 +125,166 @@ public class WarehouseService(WarehouseDbContext db)
             EntityId = workloadId.ToString(),
             NewValues = $"{{\"completedColliDelta\":{completedColli},\"totalCompleted\":{newCompleted}}}"
         });
-        await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+            if (transaction != null) await transaction.CommitAsync(ct);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            throw new InvalidOperationException("Another manager updated this workload. Refresh the page and submit progress again.");
+        }
         return newCompleted;
+    }
+
+    public async Task SaveDailyWorkloadAsync(Guid departmentId, DateTime workDate, int originalColli,
+        DateTime deadline, string priority, string? notes, CancellationToken ct = default)
+    {
+        if (originalColli < 0) throw new InvalidOperationException("Workload cannot be negative.");
+        if (deadline <= DateTime.Now) throw new InvalidOperationException("The deadline must be in the future.");
+        var date = workDate.Date;
+        var workload = await db.Workloads.FirstOrDefaultAsync(
+            x => x.DepartmentId == departmentId && x.WorkDate.Date == date, ct);
+        if (workload == null)
+        {
+            workload = new Workload
+            {
+                DepartmentId = departmentId,
+                WorkDate = date,
+                OriginalColli = originalColli,
+                Deadline = deadline,
+                Priority = priority,
+                Notes = notes,
+                Status = WorkloadStatus.Planned
+            };
+            db.Workloads.Add(workload);
+        }
+        else
+        {
+            var newTotal = originalColli + workload.AdditionalColli;
+            if (workload.CompletedColli > newTotal)
+                throw new InvalidOperationException("The new workload total cannot be below the amount already completed.");
+            workload.OriginalColli = originalColli;
+            workload.Deadline = deadline;
+            workload.Priority = priority;
+            workload.Notes = notes;
+            workload.UpdatedAt = DateTime.UtcNow;
+            workload.Revision++;
+        }
+        db.AuditLogs.Add(new AuditLog
+        {
+            Action = "Workload.DailyPlanSaved",
+            EntityType = "Department",
+            EntityId = departmentId.ToString(),
+            NewValues = $"{{\"date\":\"{date:yyyy-MM-dd}\",\"originalColli\":{originalColli},\"deadline\":\"{deadline:O}\"}}"
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task AddAdditionalWorkloadAsync(Guid workloadId, int additionalColli, string? notes, CancellationToken ct = default)
+    {
+        if (additionalColli <= 0) throw new InvalidOperationException("Additional workload must be greater than zero.");
+        var workload = await db.Workloads.FirstOrDefaultAsync(x => x.Id == workloadId, ct)
+            ?? throw new InvalidOperationException("Workload not found.");
+        workload.AdditionalColli += additionalColli;
+        workload.Notes = string.IsNullOrWhiteSpace(notes) ? workload.Notes : notes;
+        workload.UpdatedAt = DateTime.UtcNow;
+        workload.Revision++;
+        db.WorkProgresses.Add(new WorkProgress
+        {
+            WorkloadId = workloadId,
+            CompletedColli = 0,
+            RecordedBy = "Manager",
+            Notes = $"Additional workload added: {additionalColli} colli. {notes}"
+        });
+        db.AuditLogs.Add(new AuditLog
+        {
+            Action = "Workload.AdditionalColliAdded",
+            EntityType = "Workload",
+            EntityId = workloadId.ToString(),
+            NewValues = $"{{\"additionalColli\":{additionalColli}}}"
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task ScheduleEmployeeAsync(Guid employeeId, Guid departmentId, Guid shiftId, DateTime workDate,
+        CancellationToken ct = default)
+    {
+        var employee = await db.Employees.FirstOrDefaultAsync(x => x.Id == employeeId && x.IsActive, ct)
+            ?? throw new InvalidOperationException("Active employee not found.");
+        var qualified = await db.EmployeeSkills.AnyAsync(x =>
+            x.EmployeeId == employeeId && x.DepartmentId == departmentId && x.IsApproved, ct);
+        if (!qualified) throw new InvalidOperationException("Employee is not qualified for this department.");
+        if (!await db.Shifts.AnyAsync(x => x.Id == shiftId && x.IsActive, ct))
+            throw new InvalidOperationException("Active shift not found.");
+
+        var date = workDate.Date;
+        var existing = await db.EmployeeShifts.FirstOrDefaultAsync(
+            x => x.EmployeeId == employeeId && x.WorkDate.Date == date, ct);
+        if (existing == null)
+        {
+            db.EmployeeShifts.Add(new EmployeeShift
+            {
+                EmployeeId = employeeId,
+                DepartmentId = departmentId,
+                ShiftId = shiftId,
+                WorkDate = date,
+                Status = "Scheduled"
+            });
+        }
+        else
+        {
+            existing.DepartmentId = departmentId;
+            existing.ShiftId = shiftId;
+            existing.Status = "Scheduled";
+            existing.ActualStartTime = null;
+            existing.ActualEndTime = null;
+            existing.BreakTakenMinutes = 0;
+        }
+        employee.Status = EmployeeStatus.Available;
+        db.AuditLogs.Add(new AuditLog
+        {
+            Action = "EmployeeShift.Scheduled",
+            EntityType = "Employee",
+            EntityId = employeeId.ToString(),
+            NewValues = $"{{\"departmentId\":\"{departmentId}\",\"shiftId\":\"{shiftId}\",\"workDate\":\"{date:yyyy-MM-dd}\"}}"
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task UpdateAttendanceAsync(Guid employeeShiftId, EmployeeStatus status, int breakTakenMinutes,
+        CancellationToken ct = default)
+    {
+        var employeeShift = await db.EmployeeShifts.Include(x => x.Employee)
+            .FirstOrDefaultAsync(x => x.Id == employeeShiftId, ct)
+            ?? throw new InvalidOperationException("Employee shift not found.");
+        if (breakTakenMinutes < 0) throw new InvalidOperationException("Break duration cannot be negative.");
+
+        var now = DateTime.Now;
+        employeeShift.Status = status switch
+        {
+            EmployeeStatus.Available or EmployeeStatus.Working => "Present",
+            EmployeeStatus.OnBreak => "OnBreak",
+            EmployeeStatus.Absent => "Absent",
+            EmployeeStatus.Sick => "Sick",
+            EmployeeStatus.OnLeave => "OnLeave",
+            EmployeeStatus.FinishedShift => "Finished",
+            _ => throw new InvalidOperationException("Unsupported attendance status.")
+        };
+        employeeShift.BreakTakenMinutes = breakTakenMinutes;
+        if (employeeShift.Status == "Present" && employeeShift.ActualStartTime == null)
+            employeeShift.ActualStartTime = now;
+        if (employeeShift.Status is "Absent" or "Sick" or "OnLeave" or "Finished")
+            employeeShift.ActualEndTime = now;
+        employeeShift.Employee!.Status = status;
+        db.AuditLogs.Add(new AuditLog
+        {
+            Action = "Attendance.Updated",
+            EntityType = "EmployeeShift",
+            EntityId = employeeShiftId.ToString(),
+            NewValues = $"{{\"status\":\"{employeeShift.Status}\",\"breakTakenMinutes\":{breakTakenMinutes}}}"
+        });
+        await db.SaveChangesAsync(ct);
     }
 
     public async Task AddOrUpdateWorkloadAsync(Workload workload, CancellationToken ct = default)
@@ -208,5 +377,18 @@ public class WarehouseService(WarehouseDbContext db)
         await transaction.CommitAsync(ct);
     }
 
-    private static decimal GetRemainingProductiveHours() => 7.5m;
+    private static decimal GetRemainingProductiveHours(EmployeeShift shift, DateTime now)
+    {
+        if (shift.Shift == null || shift.Status is not ("Present" or "Working" or "OnBreak"))
+            return 0;
+
+        var start = shift.WorkDate.Date + shift.Shift.StartTime.ToTimeSpan();
+        var end = shift.WorkDate.Date + shift.Shift.EndTime.ToTimeSpan();
+        if (shift.Shift.EndTime <= shift.Shift.StartTime) end = end.AddDays(1);
+        if (shift.ActualStartTime.HasValue) start = shift.ActualStartTime.Value;
+        if (shift.ActualEndTime.HasValue) end = shift.ActualEndTime.Value;
+        var remainingMinutes = Math.Max(0, (end - (now > start ? now : start)).TotalMinutes);
+        var remainingBreak = Math.Max(0, shift.Shift.BreakDurationMinutes - shift.BreakTakenMinutes);
+        return (decimal)Math.Max(0, remainingMinutes - remainingBreak) / 60m;
+    }
 }

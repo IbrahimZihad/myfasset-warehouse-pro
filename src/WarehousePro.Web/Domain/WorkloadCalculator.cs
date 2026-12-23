@@ -10,8 +10,101 @@ public sealed record WorkloadCalculation(
     string Status,
     IReadOnlyCollection<string> Warnings);
 
+public sealed record EmployeeCapacity(string EmployeeName, decimal ColliPerHour, decimal RemainingProductiveHours);
+
+public sealed record StaffingForecast(
+    decimal ScheduledCapacityColli,
+    decimal ExtraEmployeeHours,
+    decimal ProjectedCompletionHours,
+    DateTime? ProjectedCompletionAt,
+    bool CanFinishWithinShift,
+    bool CanMeetDeadline,
+    decimal AverageProductivity,
+    int RequiredEmployees,
+    IReadOnlyCollection<string> Warnings);
+
 public static class WorkloadCalculator
 {
+    public static StaffingForecast Forecast(
+        int remainingColli,
+        IReadOnlyCollection<EmployeeCapacity> employees,
+        decimal assumedProductivity,
+        decimal assumedShiftHours,
+        DateTime deadline,
+        DateTime now)
+    {
+        var warnings = new List<string>();
+        var safeAssumption = assumedProductivity > 0 ? assumedProductivity : 100m;
+        var averageProductivity = employees.Count > 0
+            ? employees.Where(x => x.ColliPerHour > 0).Select(x => x.ColliPerHour).DefaultIfEmpty(safeAssumption).Average()
+            : safeAssumption;
+        var active = employees.Where(x => x.ColliPerHour > 0 && x.RemainingProductiveHours > 0)
+            .OrderBy(x => x.RemainingProductiveHours)
+            .ToArray();
+
+        if (employees.Count == 0)
+            warnings.Add($"No present, qualified employees are scheduled. Forecast assumes {safeAssumption:0} colli/hour.");
+        if (remainingColli <= 0)
+            return new StaffingForecast(0, 0, 0, now, true, true, averageProductivity, 0, warnings);
+
+        var deadlineHours = Math.Max(0m, (decimal)(deadline - now).TotalHours);
+        var deadlineCapacity = active.Sum(x => x.ColliPerHour * Math.Min(x.RemainingProductiveHours, deadlineHours));
+        var scheduledCapacity = active.Sum(x => x.ColliPerHour * x.RemainingProductiveHours);
+        var requiredLaborHours = remainingColli / averageProductivity;
+        var extraEmployeeHours = Math.Max(0, (remainingColli - scheduledCapacity) / averageProductivity);
+
+        var requiredEmployees = active.Length > 0
+            ? (int)Math.Ceiling(requiredLaborHours / active.Average(x => x.RemainingProductiveHours))
+            : (int)Math.Ceiling(requiredLaborHours / Math.Max(0.25m, assumedShiftHours));
+
+        var left = (decimal)remainingColli;
+        var elapsed = 0m;
+        var previousHours = 0m;
+        foreach (var boundary in active.Select(x => x.RemainingProductiveHours).Distinct().OrderBy(x => x))
+        {
+            var interval = boundary - previousHours;
+            var rate = active.Where(x => x.RemainingProductiveHours >= boundary).Sum(x => x.ColliPerHour);
+            var intervalCapacity = interval * rate;
+            if (left <= intervalCapacity && rate > 0)
+            {
+                elapsed += left / rate;
+                left = 0;
+                break;
+            }
+            left -= intervalCapacity;
+            elapsed += interval;
+            previousHours = boundary;
+        }
+
+        if (left > 0)
+        {
+            var overtimeRate = active.Length == 0
+                ? averageProductivity
+                : active.Sum(x => x.ColliPerHour);
+            elapsed += left / Math.Max(0.01m, overtimeRate);
+        }
+
+        var finishAt = active.Length == 0 ? (DateTime?)null : now.AddHours((double)elapsed);
+        var canFinishWithinShift = remainingColli <= scheduledCapacity;
+        var canMeetDeadline = remainingColli <= deadlineCapacity ||
+                              (finishAt.HasValue && finishAt.Value <= deadline);
+        if (extraEmployeeHours > 0)
+            warnings.Add($"{extraEmployeeHours:0.0} extra employee-hours are needed beyond scheduled shift capacity.");
+        if (!canMeetDeadline)
+            warnings.Add("Current staffed capacity is forecast to miss the workload deadline.");
+
+        return new StaffingForecast(
+            decimal.Round(scheduledCapacity, 0),
+            decimal.Round(extraEmployeeHours, 1),
+            decimal.Round(elapsed, 2),
+            finishAt,
+            canFinishWithinShift,
+            canMeetDeadline,
+            decimal.Round(averageProductivity, 1),
+            requiredEmployees,
+            warnings);
+    }
+
     public static WorkloadCalculation Calculate(
         int originalColli,
         int additionalColli,

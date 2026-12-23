@@ -1,0 +1,146 @@
+@page "/staffing"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject WarehouseDbContext Db
+@inject WarehouseService Warehouse
+
+<PageTitle>Attendance and shifts</PageTitle>
+<div class="page-heading">
+  <div><p class="eyebrow">DAILY STAFFING</p><h1>Attendance &amp; shifts</h1></div>
+  <label class="date-select">Work date <input type="date" @bind="workDate" /><button class="secondary-button" @onclick="Load">Load day</button></label>
+</div>
+
+<div class="planning-grid">
+  <section class="form-card">
+    <h2>Arrange an employee shift</h2>
+    <p>Only approved department qualifications can be scheduled.</p>
+    <div class="form-grid">
+      <label>Employee<select @bind="employeeId">@foreach (var e in employees) { <option value="@e.Id">@e.FirstName @e.LastName</option> }</select></label>
+      <label>Department<select @bind="departmentId">@foreach (var d in departments) { <option value="@d.Id">@d.Name</option> }</select></label>
+      <label>Shift<select @bind="shiftId">@foreach (var s in shifts) { <option value="@s.Id">@s.Name (@s.StartTime.ToString("HH:mm")–@s.EndTime.ToString("HH:mm"), @s.BreakDurationMinutes min break)</option> }</select></label>
+      <label>Work date<input type="date" @bind="workDate" /></label>
+    </div>
+    <button class="primary-button" @onclick="Schedule">Save shift</button>
+    @if (!string.IsNullOrWhiteSpace(message)) { <p class="form-message @messageClass">@message</p> }
+  </section>
+  <section class="form-card attendance-info">
+    <h2>Attendance drives the forecast</h2>
+    <p>Mark attendance as employees arrive. Absent, sick, leave, and finished-shift employees contribute no capacity. Break minutes are deducted from remaining productive time.</p>
+    <div class="attendance-legend"><span>Present</span><span>On break</span><span>Absent</span></div>
+  </section>
+</div>
+
+<section class="section-heading forecast-heading"><div><h2>Attendance register</h2><p>@workDate.ToString("dddd, dd MMMM yyyy")</p></div></section>
+<div class="table-card">
+  @if (rows.Count == 0)
+  {
+    <div class="empty-state"><strong>No shifts scheduled for this date</strong><p>Arrange shifts above to start taking attendance.</p></div>
+  }
+  else
+  {
+    <table>
+      <thead><tr><th>Employee</th><th>Department</th><th>Shift</th><th>Attendance</th><th>Break taken</th><th>Save</th></tr></thead>
+      <tbody>
+      @foreach (var row in rows)
+      {
+        <tr>
+          <td><strong>@row.EmployeeName</strong><small>@row.EmployeeNumber</small></td>
+          <td>@row.DepartmentName</td>
+          <td>@row.ShiftName</td>
+          <td><select @bind="row.Status">
+            <option value="@EmployeeStatus.Available">Present</option>
+            <option value="@EmployeeStatus.OnBreak">On break</option>
+            <option value="@EmployeeStatus.Absent">Absent</option>
+            <option value="@EmployeeStatus.Sick">Sick</option>
+            <option value="@EmployeeStatus.OnLeave">On leave</option>
+            <option value="@EmployeeStatus.FinishedShift">Finished shift</option>
+          </select></td>
+          <td><input class="break-input" type="number" min="0" max="480" @bind="row.BreakTakenMinutes" /> min</td>
+          <td><button class="primary-button" @onclick="() => SaveAttendance(row)">Save</button></td>
+        </tr>
+      }
+      </tbody>
+    </table>
+  }
+</div>
+
+@code {
+  private sealed class AttendanceRow
+  {
+    public Guid Id { get; set; }
+    public string EmployeeName { get; set; } = "";
+    public string EmployeeNumber { get; set; } = "";
+    public string DepartmentName { get; set; } = "";
+    public string ShiftName { get; set; } = "";
+    public EmployeeStatus Status { get; set; }
+    public int BreakTakenMinutes { get; set; }
+  }
+
+  private List<Employee> employees = new();
+  private List<Department> departments = new();
+  private List<Shift> shifts = new();
+  private List<AttendanceRow> rows = new();
+  private DateTime workDate = DateTime.Today;
+  private Guid employeeId, departmentId, shiftId;
+  private string message = "", messageClass = "";
+
+  protected override async Task OnInitializedAsync()
+  {
+    employees = await Db.Employees.Where(x => x.IsActive).OrderBy(x => x.LastName).ToListAsync();
+    departments = await Db.Departments.Where(x => x.IsActive).OrderBy(x => x.Name).ToListAsync();
+    shifts = await Db.Shifts.Where(x => x.IsActive).OrderBy(x => x.StartTime).ToListAsync();
+    if (employees.Count > 0) employeeId = employees[0].Id;
+    if (departments.Count > 0) departmentId = departments[0].Id;
+    if (shifts.Count > 0) shiftId = shifts[0].Id;
+    await Load();
+  }
+
+  private async Task Load()
+  {
+    var shiftsForDay = await Db.EmployeeShifts.Include(x => x.Employee).Include(x => x.Department).Include(x => x.Shift)
+      .Where(x => x.WorkDate.Date == workDate.Date).OrderBy(x => x.Employee!.LastName).ToListAsync();
+    rows = shiftsForDay.Select(x => new AttendanceRow
+    {
+      Id = x.Id,
+      EmployeeName = $"{x.Employee?.FirstName} {x.Employee?.LastName}",
+      EmployeeNumber = x.Employee?.EmployeeNumber ?? "",
+      DepartmentName = x.Department?.Name ?? "",
+      ShiftName = x.Shift?.Name ?? "",
+      Status = x.Status switch
+      {
+        "Present" or "Working" => EmployeeStatus.Available,
+        "OnBreak" => EmployeeStatus.OnBreak,
+        "Absent" => EmployeeStatus.Absent,
+        "Sick" => EmployeeStatus.Sick,
+        "OnLeave" => EmployeeStatus.OnLeave,
+        "Finished" => EmployeeStatus.FinishedShift,
+        _ => EmployeeStatus.Available
+      },
+      BreakTakenMinutes = x.BreakTakenMinutes
+    }).ToList();
+  }
+
+  private async Task Schedule()
+  {
+    try
+    {
+      await Warehouse.ScheduleEmployeeAsync(employeeId, departmentId, shiftId, workDate);
+      message = "Shift scheduled.";
+      messageClass = "success-text";
+      await Load();
+    }
+    catch (Exception ex) { message = ex.Message; messageClass = "error-text"; }
+  }
+
+  private async Task SaveAttendance(AttendanceRow row)
+  {
+    try
+    {
+      await Warehouse.UpdateAttendanceAsync(row.Id, row.Status, row.BreakTakenMinutes);
+      message = $"Attendance saved for {row.EmployeeName}.";
+      messageClass = "success-text";
+      await Load();
+    }
+    catch (Exception ex) { message = ex.Message; messageClass = "error-text"; }
+  }
+}

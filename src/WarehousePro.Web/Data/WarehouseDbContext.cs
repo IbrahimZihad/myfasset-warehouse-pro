@@ -29,7 +29,8 @@ public class WarehouseDbContext(DbContextOptions<WarehouseDbContext> options) : 
         modelBuilder.Entity<AuditLog>().HasIndex(x => new { x.EntityType, x.EntityId });
         modelBuilder.Entity<TransferRequest>().HasIndex(x => new { x.Status, x.RequestedAt });
 
-        modelBuilder.Entity<Workload>().Property(x => x.RowVersion).IsConcurrencyToken();
+        modelBuilder.Entity<Workload>().Property(x => x.Revision).IsConcurrencyToken();
+        modelBuilder.Entity<EmployeeShift>().HasIndex(x => new { x.EmployeeId, x.WorkDate }).IsUnique();
 
         modelBuilder.Entity<Department>().Property(x => x.Name).IsRequired();
         modelBuilder.Entity<Employee>().Property(x => x.EmployeeNumber).IsRequired();

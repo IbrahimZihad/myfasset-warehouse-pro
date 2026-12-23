@@ -1,0 +1,133 @@
+@page "/planning"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@inject WarehouseDbContext Db
+@inject WarehouseService Warehouse
+
+<PageTitle>Daily workload planning</PageTitle>
+<div class="page-heading">
+  <div><p class="eyebrow">MANAGER INPUT</p><h1>Daily workload planning</h1></div>
+  <div class="date-select"><label>Work date <input type="date" @bind="workDate" /></label><button class="secondary-button" @onclick="LoadDay">Load day</button></div>
+</div>
+
+<div class="planning-grid">
+  <section class="form-card">
+    <h2>Plan department workload</h2>
+    <p>Enter the day's total colli and the deadline. The forecast updates from attendance and shift capacity.</p>
+    <div class="form-grid">
+      <label>Department
+        <select @bind="departmentId">
+          @foreach (var department in departments) { <option value="@department.Id">@department.Name</option> }
+        </select>
+      </label>
+      <label>Required colli<input type="number" min="0" @bind="originalColli" /></label>
+      <label>Deadline<input type="time" @bind="deadlineTime" /></label>
+      <label>Priority
+        <select @bind="priority"><option>Low</option><option>Normal</option><option>High</option><option>Urgent</option></select>
+      </label>
+      <label class="wide-field">Notes<input @bind="notes" maxlength="500" placeholder="Optional delivery or workload notes" /></label>
+    </div>
+    <button class="primary-button" @onclick="SavePlan">Save daily workload</button>
+    @if (!string.IsNullOrWhiteSpace(message)) { <p class="form-message @messageClass">@message</p> }
+  </section>
+
+  <section class="form-card">
+    <h2>Add incoming work</h2>
+    <p>Record extra colli received after the initial plan. Existing completed work is preserved.</p>
+    <label>Workload<select @bind="selectedWorkloadId">
+      @foreach (var workload in workloads)
+      {
+        <option value="@workload.Id">@workload.Department?.Name — @workload.OriginalColli.ToString("N0") initial colli</option>
+      }
+    </select></label>
+    <label>Additional colli<input type="number" min="1" @bind="additionalColli" /></label>
+    <label>Reason<input @bind="additionalNotes" maxlength="500" placeholder="Optional reason or delivery reference" /></label>
+    <button class="primary-button" @onclick="AddWork">Add workload</button>
+  </section>
+</div>
+
+<section class="section-heading forecast-heading">
+  <div><h2>Current forecast</h2><p>Capacity is based on qualified employees marked present and their remaining shift time after breaks.</p></div>
+</section>
+<div class="table-card">
+  <table>
+    <thead><tr><th>Department</th><th>Total</th><th>Completed</th><th>Remaining</th><th>Present / scheduled</th><th>Finish forecast</th><th>Extra shift hours</th><th>Assessment</th></tr></thead>
+    <tbody>
+      @foreach (var item in forecasts)
+      {
+        <tr>
+          <td><strong>@item.Department.Name</strong></td>
+          <td>@((item.Workload?.OriginalColli ?? 0) + (item.Workload?.AdditionalColli ?? 0))</td>
+          <td>@(item.Workload?.CompletedColli ?? 0)</td>
+          <td>@item.RemainingColli.ToString("N0")</td>
+          <td>@item.PresentEmployees / @item.ScheduledEmployees</td>
+          <td>@(item.ProjectedCompletionAt?.ToString("HH:mm") ?? "Awaiting attendance")</td>
+          <td>@item.ExtraEmployeeHours.ToString("0.0") h</td>
+          <td><span class="status-pill @(item.Status == "Shortage" ? "pill-red" : "pill-green")">@item.Status</span></td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>
+
+@code {
+  private List<Department> departments = new();
+  private List<Workload> workloads = new();
+  private IReadOnlyCollection<DepartmentStatus> forecasts = Array.Empty<DepartmentStatus>();
+  private DateTime workDate = DateTime.Today;
+  private Guid departmentId;
+  private Guid selectedWorkloadId;
+  private int originalColli;
+  private int additionalColli = 1;
+  private string priority = "Normal";
+  private string notes = "";
+  private string additionalNotes = "";
+  private TimeOnly deadlineTime = new(18, 0);
+  private string message = "";
+  private string messageClass = "";
+
+  protected override async Task OnInitializedAsync()
+  {
+    departments = await Db.Departments.Where(x => x.IsActive).OrderBy(x => x.Name).ToListAsync();
+    if (departments.Count > 0) departmentId = departments[0].Id;
+    await LoadDay();
+  }
+
+  private async Task LoadDay()
+  {
+    workloads = await Db.Workloads.Include(x => x.Department)
+      .Where(x => x.WorkDate.Date == workDate.Date)
+      .OrderBy(x => x.Department!.Name).ToListAsync();
+    if (workloads.Count > 0 && !workloads.Any(x => x.Id == selectedWorkloadId))
+      selectedWorkloadId = workloads[0].Id;
+    forecasts = await Warehouse.GetDepartmentStatusesAsync();
+    message = "";
+  }
+
+  private async Task SavePlan()
+  {
+    try
+    {
+      var deadline = workDate.Date + deadlineTime.ToTimeSpan();
+      await Warehouse.SaveDailyWorkloadAsync(departmentId, workDate, originalColli, deadline, priority, notes);
+      message = "Daily workload saved. Forecast has been recalculated.";
+      messageClass = "success-text";
+      await LoadDay();
+    }
+    catch (Exception ex) { message = ex.Message; messageClass = "error-text"; }
+  }
+
+  private async Task AddWork()
+  {
+    try
+    {
+      if (selectedWorkloadId == Guid.Empty) throw new InvalidOperationException("Create a department workload first.");
+      await Warehouse.AddAdditionalWorkloadAsync(selectedWorkloadId, additionalColli, additionalNotes);
+      message = "Additional workload recorded.";
+      messageClass = "success-text";
+      additionalColli = 1;
+      await LoadDay();
+    }
+    catch (Exception ex) { message = ex.Message; messageClass = "error-text"; }
+  }
+}

@@ -115,10 +115,19 @@ static async Task SeedAsync(WarehouseDbContext db)
         db.Employees.Add(employee);
         db.EmployeeSkills.Add(new EmployeeSkill { Employee = employee, Department = department, QualificationLevel=1 });
         db.EmployeeProductivities.Add(new EmployeeProductivity { Employee=employee, Department=department, AverageColliPerHour=80 + i * 5 });
-        db.EmployeeShifts.Add(new EmployeeShift { Employee=employee, Shift=shift, WorkDate=DateTime.UtcNow.Date, Status="Working", ActualStartTime=DateTime.UtcNow.AddHours(-2) });
+        db.EmployeeShifts.Add(new EmployeeShift
+        {
+            Employee=employee,
+            Department=department,
+            Shift=shift,
+            WorkDate=DateTime.Today,
+            Status="Present",
+            ActualStartTime=DateTime.Now.AddHours(-2),
+            BreakTakenMinutes=0
+        });
     }
 
-    var today = DateTime.UtcNow.Date;
+    var today = DateTime.Today;
     foreach (var department in departments)
     {
         var index = Array.IndexOf(departments, department);
@@ -129,7 +138,7 @@ static async Task SeedAsync(WarehouseDbContext db)
             OriginalColli = 1600 + index * 300,
             AdditionalColli = index % 2 == 0 ? 200 : 0,
             CompletedColli = 400 + index * 100,
-            Deadline = today.AddHours(14),
+            Deadline = today.AddHours(18),
             Priority = index == 3 || index == 4 ? "High" : "Normal",
             Status = WorkloadStatus.InProgress
         });

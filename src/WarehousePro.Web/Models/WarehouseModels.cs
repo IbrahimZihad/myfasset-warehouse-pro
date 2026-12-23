@@ -84,9 +84,12 @@ public class EmployeeShift
     public Employee? Employee { get; set; }
     public Guid ShiftId { get; set; }
     public Shift? Shift { get; set; }
+    public Guid DepartmentId { get; set; }
+    public Department? Department { get; set; }
     public DateTime WorkDate { get; set; }
     public DateTime? ActualStartTime { get; set; }
     public DateTime? ActualEndTime { get; set; }
+    public int BreakTakenMinutes { get; set; }
     [MaxLength(30)] public string Status { get; set; } = "Scheduled";
 }
 
@@ -103,7 +106,7 @@ public class Workload
     [MaxLength(20)] public string Priority { get; set; } = "Normal";
     public WorkloadStatus Status { get; set; } = WorkloadStatus.Planned;
     [MaxLength(500)] public string? Notes { get; set; }
-    public byte[] RowVersion { get; set; } = Array.Empty<byte>();
+    public int Revision { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
