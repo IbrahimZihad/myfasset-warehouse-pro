@@ -152,11 +152,13 @@ public static class WarehouseApi
                 return Results.NoContent();
             }));
 
-        api.MapGet("/reports/daily.csv", async (DateTime? date, WarehouseDbContext db, WarehouseService service, CancellationToken ct) =>
+        api.MapGet("/reports/daily.csv", async (DateTime? date, Guid? departmentId, WarehouseDbContext db,
+            WarehouseService service, CancellationToken ct) =>
         {
             var reportDate = (date ?? DateTime.Today).Date;
             var workloads = await db.Workloads.Include(x => x.Department)
-                .Where(x => x.WorkDate.Date == reportDate)
+                .Where(x => x.WorkDate.Date == reportDate &&
+                            (!departmentId.HasValue || x.DepartmentId == departmentId.Value))
                 .OrderBy(x => x.Department!.Name).ToListAsync(ct);
             var forecasts = (await service.GetDepartmentStatusesAsync(reportDate, ct))
                 .ToDictionary(x => x.Department.Id);
@@ -183,6 +185,96 @@ public static class WarehouseApi
             }
             return Results.File(Encoding.UTF8.GetBytes(builder.ToString()), "text/csv",
                 $"warehouse-report-{reportDate:yyyy-MM-dd}.csv");
+        });
+
+        api.MapGet("/reports/productivity.csv", async (DateTime from, DateTime to, Guid? departmentId,
+            WarehouseDbContext db, CancellationToken ct) =>
+        {
+            if (to.Date < from.Date) return Error("'to' must be on or after 'from'.");
+            var measurements = await db.EmployeeProductivities.Include(x => x.Employee).Include(x => x.Department)
+                .Where(x => x.EffectiveFrom >= from.Date && x.EffectiveFrom < to.Date.AddDays(1) &&
+                            (!departmentId.HasValue || x.DepartmentId == departmentId.Value))
+                .OrderBy(x => x.EffectiveFrom).ToListAsync(ct);
+            var csv = new StringBuilder("EffectiveFrom,EmployeeNumber,Employee,Department,ColliPerHour,MeasurementPeriod\r\n");
+            foreach (var measurement in measurements)
+                csv.AppendLine(string.Join(",", new[]
+                {
+                    Csv(measurement.EffectiveFrom.ToString("yyyy-MM-dd HH:mm")),
+                    Csv(measurement.Employee?.EmployeeNumber ?? ""),
+                    Csv($"{measurement.Employee?.FirstName} {measurement.Employee?.LastName}"),
+                    Csv(measurement.Department?.Name ?? ""),
+                    measurement.AverageColliPerHour.ToString("0.##"),
+                    Csv(measurement.MeasurementPeriod)
+                }));
+            return Results.File(Encoding.UTF8.GetBytes(csv.ToString()), "text/csv", "warehouse-productivity.csv");
+        });
+
+        api.MapGet("/reports/attendance.csv", async (DateTime from, DateTime to, Guid? departmentId,
+            WarehouseDbContext db, CancellationToken ct) =>
+        {
+            if (to.Date < from.Date) return Error("'to' must be on or after 'from'.");
+            var rows = await db.EmployeeShifts.Include(x => x.Employee).Include(x => x.Department).Include(x => x.Shift)
+                .Where(x => x.WorkDate.Date >= from.Date && x.WorkDate.Date <= to.Date &&
+                            (!departmentId.HasValue || x.DepartmentId == departmentId.Value))
+                .OrderBy(x => x.WorkDate).ThenBy(x => x.Employee!.LastName).ToListAsync(ct);
+            var csv = new StringBuilder("WorkDate,EmployeeNumber,Employee,Department,Shift,Status,BreakTakenMinutes,ActualStart,ActualEnd\r\n");
+            foreach (var row in rows)
+                csv.AppendLine(string.Join(",", new[]
+                {
+                    Csv(row.WorkDate.ToString("yyyy-MM-dd")),
+                    Csv(row.Employee?.EmployeeNumber ?? ""),
+                    Csv($"{row.Employee?.FirstName} {row.Employee?.LastName}"),
+                    Csv(row.Department?.Name ?? ""),
+                    Csv(row.Shift?.Name ?? ""),
+                    Csv(row.Status),
+                    row.BreakTakenMinutes.ToString(),
+                    Csv(row.ActualStartTime?.ToString("HH:mm") ?? ""),
+                    Csv(row.ActualEndTime?.ToString("HH:mm") ?? "")
+                }));
+            return Results.File(Encoding.UTF8.GetBytes(csv.ToString()), "text/csv", "warehouse-attendance.csv");
+        });
+
+        api.MapGet("/reports/transfers.csv", async (DateTime from, DateTime to, WarehouseDbContext db, CancellationToken ct) =>
+        {
+            if (to.Date < from.Date) return Error("'to' must be on or after 'from'.");
+            var rows = await db.TransferRequests.Include(x => x.Employee).Include(x => x.SourceDepartment).Include(x => x.TargetDepartment)
+                .Where(x => x.RequestedAt.Date >= from.Date && x.RequestedAt.Date <= to.Date)
+                .OrderBy(x => x.RequestedAt).ToListAsync(ct);
+            var csv = new StringBuilder("RequestedAt,EmployeeNumber,Employee,SourceDepartment,TargetDepartment,Status,Reason,RejectionReason\r\n");
+            foreach (var row in rows)
+                csv.AppendLine(string.Join(",", new[]
+                {
+                    Csv(row.RequestedAt.ToString("yyyy-MM-dd HH:mm")),
+                    Csv(row.Employee?.EmployeeNumber ?? ""),
+                    Csv($"{row.Employee?.FirstName} {row.Employee?.LastName}"),
+                    Csv(row.SourceDepartment?.Name ?? ""),
+                    Csv(row.TargetDepartment?.Name ?? ""),
+                    Csv(row.Status.ToString()),
+                    Csv(row.Reason ?? ""),
+                    Csv(row.RejectionReason ?? "")
+                }));
+            return Results.File(Encoding.UTF8.GetBytes(csv.ToString()), "text/csv", "warehouse-transfers.csv");
+        });
+
+        api.MapGet("/reports/progress.csv", async (DateTime from, DateTime to, Guid? departmentId,
+            WarehouseDbContext db, CancellationToken ct) =>
+        {
+            if (to.Date < from.Date) return Error("'to' must be on or after 'from'.");
+            var rows = await db.WorkProgresses.Include(x => x.Workload).ThenInclude(x => x!.Department)
+                .Where(x => x.RecordedAt.Date >= from.Date && x.RecordedAt.Date <= to.Date &&
+                            (!departmentId.HasValue || x.Workload!.DepartmentId == departmentId.Value))
+                .OrderBy(x => x.RecordedAt).ToListAsync(ct);
+            var csv = new StringBuilder("RecordedAt,Department,ProgressColli,RecordedBy,Notes\r\n");
+            foreach (var row in rows)
+                csv.AppendLine(string.Join(",", new[]
+                {
+                    Csv(row.RecordedAt.ToString("yyyy-MM-dd HH:mm")),
+                    Csv(row.Workload?.Department?.Name ?? ""),
+                    row.CompletedColli.ToString(),
+                    Csv(row.RecordedBy ?? ""),
+                    Csv(row.Notes ?? "")
+                }));
+            return Results.File(Encoding.UTF8.GetBytes(csv.ToString()), "text/csv", "warehouse-progress.csv");
         });
     }
 

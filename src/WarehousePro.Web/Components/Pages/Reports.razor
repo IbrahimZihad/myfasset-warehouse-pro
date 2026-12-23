@@ -1,0 +1,109 @@
+@page "/reports"
+@attribute [Authorize(Roles = "SuperAdmin,WarehouseManager,DepartmentManager")]
+@inject WarehouseDbContext Db
+@inject WarehouseService Warehouse
+
+<PageTitle>Warehouse reports</PageTitle>
+<div class="page-heading">
+  <div><p class="eyebrow">HISTORICAL OPERATIONS</p><h1>Reports &amp; analytics</h1></div>
+  <div class="date-select">
+    <label>Report date<input type="date" @bind="reportDate" /></label>
+    <label>Department<select @bind="departmentFilter"><option value="">All departments</option>@foreach (var d in departments) { <option value="@d.Id">@d.Name</option> }</select></label>
+    <button class="primary-button" @onclick="LoadReport">Apply filters</button>
+  </div>
+</div>
+
+<section class="metric-grid">
+  <article class="metric-card"><span>Daily planned</span><strong>@rows.Sum(x => (long)(x.Workload?.OriginalColli ?? 0) + (x.Workload?.AdditionalColli ?? 0)).ToString("N0")</strong><small>Colli, selected date</small></article>
+  <article class="metric-card"><span>Completed</span><strong>@rows.Sum(x => x.Workload?.CompletedColli ?? 0).ToString("N0")</strong><small>Saved progress total</small></article>
+  <article class="metric-card"><span>Remaining</span><strong>@rows.Sum(x => x.RemainingColli).ToString("N0")</strong><small>At report time</small></article>
+  <article class="metric-card"><span>Extra employee-hours</span><strong>@rows.Sum(x => x.ExtraEmployeeHours).ToString("0.0")</strong><small>Forecast beyond scheduled time</small></article>
+</section>
+
+<section class="section-heading"><div><h2>Workload by department</h2><p>Historical quantities come from saved workload and progress records; finish estimates use staffing data available for the selected date.</p></div></section>
+<div class="table-card">
+  <table>
+    <thead><tr><th>Department</th><th>Original</th><th>Additional</th><th>Completed</th><th>Remaining</th><th>Progress</th><th>Projected finish</th><th>Extra hours</th><th>Result</th></tr></thead>
+    <tbody>
+      @foreach (var row in rows)
+      {
+        var total = (row.Workload?.OriginalColli ?? 0) + (row.Workload?.AdditionalColli ?? 0);
+        <tr>
+          <td><strong>@row.Department.Name</strong></td>
+          <td>@(row.Workload?.OriginalColli ?? 0)</td>
+          <td>@(row.Workload?.AdditionalColli ?? 0)</td>
+          <td>@(row.Workload?.CompletedColli ?? 0)</td>
+          <td>@row.RemainingColli</td>
+          <td><div class="table-progress"><span style="width:@row.Progress%"></span></div>@row.Progress%</td>
+          <td>@(row.ProjectedCompletionAt?.ToString("HH:mm") ?? "Not estimated")</td>
+          <td>@row.ExtraEmployeeHours.ToString("0.0")</td>
+          <td><span class="status-pill @(row.Status == "Shortage" ? "pill-red" : "pill-green")">@row.Status</span></td>
+        </tr>
+      }
+    </tbody>
+  </table>
+</div>
+
+<section class="section-heading export-heading">
+  <div><h2>Export records</h2><p>Download saved records as CSV for the selected date range.</p></div>
+  <div class="date-select">
+    <label>From<input type="date" @bind="fromDate" /></label>
+    <label>To<input type="date" @bind="toDate" /></label>
+  </div>
+</section>
+<div class="export-grid">
+  <a class="export-card" href="@DailyCsvUrl"><strong>Daily workload</strong><span>Planned, completed, remaining and forecast by department</span></a>
+  <a class="export-card" href="@RangeCsvUrl("productivity")"><strong>Productivity history</strong><span>Productivity measurements by effective date</span></a>
+  <a class="export-card" href="@RangeCsvUrl("attendance")"><strong>Attendance</strong><span>Schedule, attendance, breaks and clock times</span></a>
+  <a class="export-card" href="@RangeCsvUrl("transfers")"><strong>Transfer history</strong><span>Requested and decided transfers</span></a>
+  <a class="export-card" href="@RangeCsvUrl("progress")"><strong>Work progress</strong><span>Saved progress events and notes</span></a>
+</div>
+
+@code {
+  private sealed record ReportRow(Department Department, Workload? Workload, int RemainingColli,
+      decimal Progress, DateTime? ProjectedCompletionAt, decimal ExtraEmployeeHours, string Status);
+
+  private DateTime reportDate = DateTime.Today;
+  private DateTime fromDate = DateTime.Today.AddDays(-30);
+  private DateTime toDate = DateTime.Today;
+  private Guid? departmentFilter;
+  private List<Department> departments = new();
+  private List<ReportRow> rows = new();
+
+  private string DailyCsvUrl
+  {
+    get
+    {
+      var url = $"/api/reports/daily.csv?date={Uri.EscapeDataString(reportDate.ToString("yyyy-MM-dd"))}";
+      return departmentFilter.HasValue ? $"{url}&departmentId={departmentFilter}" : url;
+    }
+  }
+
+  protected override async Task OnInitializedAsync()
+  {
+    departments = await Db.Departments.Where(x => x.IsActive).OrderBy(x => x.Name).ToListAsync();
+    await LoadReport();
+  }
+
+  private async Task LoadReport()
+  {
+    var workloads = await Db.Workloads.Include(x => x.Department)
+      .Where(x => x.WorkDate.Date == reportDate.Date &&
+                  (!departmentFilter.HasValue || x.DepartmentId == departmentFilter.Value))
+      .ToDictionaryAsync(x => x.DepartmentId);
+    var forecasts = await Warehouse.GetDepartmentStatusesAsync(reportDate);
+    rows = forecasts.Where(x => !departmentFilter.HasValue || x.Department.Id == departmentFilter.Value)
+      .Select(x =>
+      {
+        workloads.TryGetValue(x.Department.Id, out var workload);
+        return new ReportRow(x.Department, workload, x.RemainingColli, x.Progress,
+          x.ProjectedCompletionAt, x.ExtraEmployeeHours, x.Status);
+      }).ToList();
+  }
+
+  private string RangeCsvUrl(string report)
+  {
+    var url = $"/api/reports/{report}.csv?from={Uri.EscapeDataString(fromDate.ToString("yyyy-MM-dd"))}&to={Uri.EscapeDataString(toDate.ToString("yyyy-MM-dd"))}";
+    return departmentFilter.HasValue ? $"{url}&departmentId={departmentFilter}" : url;
+  }
+}
