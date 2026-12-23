@@ -1,0 +1,24 @@
+services:
+  postgres:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: warehousepro
+      POSTGRES_USER: warehousepro
+      POSTGRES_PASSWORD: warehousepro
+    ports:
+      - "5432:5432"
+    volumes:
+      - warehousepro_pg:/var/lib/postgresql/data
+
+  web:
+    build: .
+    environment:
+      ConnectionStrings__WarehousePro: Host=postgres;Database=warehousepro;Username=warehousepro;Password=warehousepro
+      ASPNETCORE_ENVIRONMENT: Production
+    ports:
+      - "8080:8080"
+    depends_on:
+      - postgres
+
+volumes:
+  warehousepro_pg:
