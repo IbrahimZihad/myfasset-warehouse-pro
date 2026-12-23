@@ -10,7 +10,11 @@ public sealed record WorkloadCalculation(
     string Status,
     IReadOnlyCollection<string> Warnings);
 
-public sealed record EmployeeCapacity(string EmployeeName, decimal ColliPerHour, decimal RemainingProductiveHours);
+public sealed record EmployeeCapacity(
+    string EmployeeName,
+    decimal ColliPerHour,
+    decimal RemainingProductiveHours,
+    decimal StartsInHours = 0);
 
 public sealed record StaffingForecast(
     decimal ScheduledCapacityColli,
@@ -39,16 +43,17 @@ public static class WorkloadCalculator
             ? employees.Where(x => x.ColliPerHour > 0).Select(x => x.ColliPerHour).DefaultIfEmpty(safeAssumption).Average()
             : safeAssumption;
         var active = employees.Where(x => x.ColliPerHour > 0 && x.RemainingProductiveHours > 0)
-            .OrderBy(x => x.RemainingProductiveHours)
+            .OrderBy(x => x.StartsInHours)
             .ToArray();
 
         if (employees.Count == 0)
-            warnings.Add($"No present, qualified employees are scheduled. Forecast assumes {safeAssumption:0} colli/hour.");
+            warnings.Add($"No qualified employees have remaining scheduled productive time. Forecast assumes {safeAssumption:0} colli/hour.");
         if (remainingColli <= 0)
             return new StaffingForecast(0, 0, 0, now, true, true, averageProductivity, 0, warnings);
 
         var deadlineHours = Math.Max(0m, (decimal)(deadline - now).TotalHours);
-        var deadlineCapacity = active.Sum(x => x.ColliPerHour * Math.Min(x.RemainingProductiveHours, deadlineHours));
+        var deadlineCapacity = active.Sum(x =>
+            x.ColliPerHour * Math.Max(0, Math.Min(x.StartsInHours + x.RemainingProductiveHours, deadlineHours) - x.StartsInHours));
         var scheduledCapacity = active.Sum(x => x.ColliPerHour * x.RemainingProductiveHours);
         var requiredLaborHours = remainingColli / averageProductivity;
         var extraEmployeeHours = Math.Max(0, (remainingColli - scheduledCapacity) / averageProductivity);
@@ -60,19 +65,31 @@ public static class WorkloadCalculator
         var left = (decimal)remainingColli;
         var elapsed = 0m;
         var previousHours = 0m;
-        foreach (var boundary in active.Select(x => x.RemainingProductiveHours).Distinct().OrderBy(x => x))
+        var boundaries = active.SelectMany(x => new[]
+            {
+                Math.Max(0, x.StartsInHours),
+                Math.Max(0, x.StartsInHours) + x.RemainingProductiveHours
+            })
+            .Append(0m)
+            .Distinct()
+            .OrderBy(x => x)
+            .ToArray();
+        for (var i = 1; i < boundaries.Length; i++)
         {
+            var boundary = boundaries[i];
             var interval = boundary - previousHours;
-            var rate = active.Where(x => x.RemainingProductiveHours >= boundary).Sum(x => x.ColliPerHour);
+            var rate = active.Where(x =>
+                x.StartsInHours <= previousHours &&
+                x.StartsInHours + x.RemainingProductiveHours > previousHours)
+                .Sum(x => x.ColliPerHour);
             var intervalCapacity = interval * rate;
             if (left <= intervalCapacity && rate > 0)
             {
-                elapsed += left / rate;
+                elapsed = previousHours + left / rate;
                 left = 0;
                 break;
             }
             left -= intervalCapacity;
-            elapsed += interval;
             previousHours = boundary;
         }
 
@@ -80,8 +97,10 @@ public static class WorkloadCalculator
         {
             var overtimeRate = active.Length == 0
                 ? averageProductivity
-                : active.Sum(x => x.ColliPerHour);
-            elapsed += left / Math.Max(0.01m, overtimeRate);
+                : active.Where(x => x.StartsInHours + x.RemainingProductiveHours <= previousHours)
+                    .Sum(x => x.ColliPerHour);
+            if (overtimeRate <= 0) overtimeRate = active.Sum(x => x.ColliPerHour);
+            elapsed = previousHours + left / Math.Max(0.01m, overtimeRate);
         }
 
         var finishAt = active.Length == 0 ? (DateTime?)null : now.AddHours((double)elapsed);
