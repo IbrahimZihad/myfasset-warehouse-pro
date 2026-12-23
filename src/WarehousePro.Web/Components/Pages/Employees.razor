@@ -1,0 +1,44 @@
+@page "/employees"
+@rendermode InteractiveServer
+@inject WarehouseDbContext Db
+
+<PageTitle>Employees</PageTitle>
+<div class="page-heading"><div><p class="eyebrow">WORKFORCE</p><h1>Employees</h1></div></div>
+
+@if (employees == null)
+{
+  <p class="muted">Loading employees...</p>
+}
+else
+{
+  <div class="table-card">
+    <table>
+      <thead><tr><th>Employee</th><th>Number</th><th>Department</th><th>Status</th><th>Qualification</th></tr></thead>
+      <tbody>
+      @foreach (var employee in employees)
+      {
+        <tr>
+          <td><strong>@employee.FirstName @employee.LastName</strong><small>@employee.Email</small></td>
+          <td>@employee.EmployeeNumber</td>
+          <td>@employee.DefaultDepartment?.Name</td>
+          <td><span class="status-pill">@employee.Status</span></td>
+          <td>@(skills.GetValueOrDefault(employee.Id) ?? "None")</td>
+        </tr>
+      }
+      </tbody>
+    </table>
+  </div>
+}
+
+@code {
+  private List<Employee>? employees;
+  private Dictionary<Guid,string> skills = new();
+  protected override async Task OnInitializedAsync()
+  {
+    employees = await Db.Employees.Include(x => x.DefaultDepartment).Where(x => x.IsActive).OrderBy(x => x.LastName).ToListAsync();
+    var rows = await Db.EmployeeSkills.Include(x => x.Department).ToListAsync();
+    skills = rows.GroupBy(x => x.EmployeeId).ToDictionary(
+      g => g.Key,
+      g => string.Join(", ", g.Where(x => x.Department != null).Select(x => x.Department!.Name)));
+  }
+}

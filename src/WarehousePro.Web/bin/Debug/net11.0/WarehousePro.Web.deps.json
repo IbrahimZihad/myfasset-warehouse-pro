@@ -1,0 +1,137 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v11.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v11.0": {
+      "WarehousePro.Web/1.0.0": {
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore.InMemory": "11.0.1",
+          "Npgsql.EntityFrameworkCore.PostgreSQL": "11.0.0"
+        },
+        "runtime": {
+          "WarehousePro.Web.dll": {}
+        }
+      },
+      "Microsoft.EntityFrameworkCore/11.0.1": {
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore.Abstractions": "11.0.1"
+        },
+        "runtime": {
+          "lib/net11.0/Microsoft.EntityFrameworkCore.dll": {
+            "assemblyVersion": "11.0.1.0",
+            "fileVersion": "11.0.126.57004",
+            "localPath": "Microsoft.EntityFrameworkCore.dll"
+          }
+        }
+      },
+      "Microsoft.EntityFrameworkCore.Abstractions/11.0.1": {
+        "runtime": {
+          "lib/net10.0/Microsoft.EntityFrameworkCore.Abstractions.dll": {
+            "assemblyVersion": "11.0.1.0",
+            "fileVersion": "11.0.126.57004",
+            "localPath": "Microsoft.EntityFrameworkCore.Abstractions.dll"
+          }
+        }
+      },
+      "Microsoft.EntityFrameworkCore.InMemory/11.0.1": {
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore": "11.0.1"
+        },
+        "runtime": {
+          "lib/net11.0/Microsoft.EntityFrameworkCore.InMemory.dll": {
+            "assemblyVersion": "11.0.1.0",
+            "fileVersion": "11.0.126.57004",
+            "localPath": "Microsoft.EntityFrameworkCore.InMemory.dll"
+          }
+        }
+      },
+      "Microsoft.EntityFrameworkCore.Relational/11.0.0": {
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore": "11.0.1"
+        },
+        "runtime": {
+          "lib/net11.0/Microsoft.EntityFrameworkCore.Relational.dll": {
+            "assemblyVersion": "11.0.0.0",
+            "fileVersion": "11.0.26.53018",
+            "localPath": "Microsoft.EntityFrameworkCore.Relational.dll"
+          }
+        }
+      },
+      "Npgsql/11.0.0": {
+        "runtime": {
+          "lib/net10.0/Npgsql.dll": {
+            "assemblyVersion": "11.0.0.0",
+            "fileVersion": "11.0.0.0",
+            "localPath": "Npgsql.dll"
+          }
+        }
+      },
+      "Npgsql.EntityFrameworkCore.PostgreSQL/11.0.0": {
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore": "11.0.1",
+          "Microsoft.EntityFrameworkCore.Relational": "11.0.0",
+          "Npgsql": "11.0.0"
+        },
+        "runtime": {
+          "lib/net11.0/Npgsql.EntityFrameworkCore.PostgreSQL.dll": {
+            "assemblyVersion": "11.0.0.0",
+            "fileVersion": "11.0.0.0",
+            "localPath": "Npgsql.EntityFrameworkCore.PostgreSQL.dll"
+          }
+        }
+      }
+    }
+  },
+  "libraries": {
+    "WarehousePro.Web/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Microsoft.EntityFrameworkCore/11.0.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-3FDEdLxNPSaBhGwiguzDcqCfoB6McyT0pvgdM6o3MwcAV37qKG7Gyy9VXL19m99R172AkdZG6Nm5xnO7/9jdeg==",
+      "path": "microsoft.entityframeworkcore/11.0.1",
+      "hashPath": "microsoft.entityframeworkcore.11.0.1.nupkg.sha512"
+    },
+    "Microsoft.EntityFrameworkCore.Abstractions/11.0.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-hSl+sv4V7je8/s58+VWRrvGb2wN0zGiai0RDbJ1D4GD08kozuU84PvoT/brpumUHwY+JkBFC5EceXhFCKaqnqw==",
+      "path": "microsoft.entityframeworkcore.abstractions/11.0.1",
+      "hashPath": "microsoft.entityframeworkcore.abstractions.11.0.1.nupkg.sha512"
+    },
+    "Microsoft.EntityFrameworkCore.InMemory/11.0.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-mtUctkAHOKk3PAKXzqHylVuLO2aF18J8EY+xpCgmbUEsYiduQvfQWjraD7c7EIluTQsom/yiiuEePK+CpGJ6cQ==",
+      "path": "microsoft.entityframeworkcore.inmemory/11.0.1",
+      "hashPath": "microsoft.entityframeworkcore.inmemory.11.0.1.nupkg.sha512"
+    },
+    "Microsoft.EntityFrameworkCore.Relational/11.0.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-yGS+J269mYUl8V17rHWaeFDySoUnGdiugIzszlNZr0F2+JirFatQyw2s2He92wyYIuy/Y3Yv3QLdq/HdTSj7cA==",
+      "path": "microsoft.entityframeworkcore.relational/11.0.0",
+      "hashPath": "microsoft.entityframeworkcore.relational.11.0.0.nupkg.sha512"
+    },
+    "Npgsql/11.0.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-ozQ8GJcEAiW6XSKz2RUpdJDvM4l380BdHx/MRB7QJHL2cTH/0js7f/cisCaYMrZvVUj4/HIW80UjXxI+ikQQzQ==",
+      "path": "npgsql/11.0.0",
+      "hashPath": "npgsql.11.0.0.nupkg.sha512"
+    },
+    "Npgsql.EntityFrameworkCore.PostgreSQL/11.0.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-qis2Q6aRq8AeHhDBqrXialkhpvCS3PgRk3pZFqE4bDFpXa0wFD51pGK95g/9wbZAS2vEJECYR0Txzt+KpfXf4w==",
+      "path": "npgsql.entityframeworkcore.postgresql/11.0.0",
+      "hashPath": "npgsql.entityframeworkcore.postgresql.11.0.0.nupkg.sha512"
+    }
+  }
+}

@@ -1,7 +1,63 @@
-﻿@page "/"
+@page "/"
+@rendermode InteractiveServer
+@inject WarehouseService Warehouse
 
-<PageTitle>Home</PageTitle>
+<PageTitle>Warehouse dashboard</PageTitle>
 
-<h1>Hello, world!</h1>
+<div class="page-heading">
+  <div>
+    <p class="eyebrow">MYFASSET WAREHOUSEPRO</p>
+    <h1>Today's operations</h1>
+  </div>
+  <div class="live-indicator"><span></span> Live</div>
+</div>
 
-Welcome to your new app.
+@if (statuses == null)
+{
+  <p class="muted">Loading operational data...</p>
+}
+else
+{
+  <section class="metric-grid">
+    <article class="metric-card"><span>Total workload</span><strong>@statuses.Sum(x => x.Workload is null ? 0 : x.Workload.OriginalColli + x.Workload.AdditionalColli).ToString("N0")</strong><small>Colli today</small></article>
+    <article class="metric-card"><span>Completed</span><strong>@statuses.Sum(x => x.Workload?.CompletedColli ?? 0).ToString("N0")</strong><small>Colli recorded</small></article>
+    <article class="metric-card"><span>Remaining</span><strong>@statuses.Sum(x => x.RemainingColli).ToString("N0")</strong><small>Colli left</small></article>
+    <article class="metric-card"><span>Attention</span><strong>@statuses.Count(x => x.Status != "On track" && x.Status != "Complete" && x.Status != "No workload")</strong><small>Departments</small></article>
+  </section>
+
+  <section class="section-heading">
+    <div><h2>Department status</h2><p>Current workload and available capacity</p></div>
+  </section>
+
+  <div class="department-grid">
+    @foreach (var item in statuses)
+    {
+      var css = item.Status switch { "Complete" => "status-green", "On track" => "status-green", "Shortage" => "status-red", _ => "status-grey" };
+      <article class="department-card @css">
+        <div class="department-header">
+          <div class="department-name"><span class="department-code">@item.Department.Code.Substring(0, Math.Min(3, item.Department.Code.Length))</span><div><h3>@item.Department.Name</h3><p>Deadline @item.DeadlineLabel</p></div></div>
+          <span class="status-pill">@item.Status</span>
+        </div>
+        @if (item.Workload != null)
+        {
+          <div class="progress-row"><span>@item.Progress%</span><span>@item.RemainingColli.ToString("N0") remaining</span></div>
+          <div class="progress-track"><div style="width:@item.Progress%"></div></div>
+        }
+        <div class="department-stats">
+          <div><span>Required</span><strong>@item.RequiredEmployees</strong></div>
+          <div><span>Assigned</span><strong>@item.AssignedEmployees</strong></div>
+          <div><span>Available</span><strong>@item.AvailableEmployees</strong></div>
+        </div>
+        @if (item.Warnings.Count > 0)
+        {
+          <p class="warning">@item.Warnings.First()</p>
+        }
+      </article>
+    }
+  </div>
+}
+
+@code {
+  private IReadOnlyCollection<DepartmentStatus>? statuses;
+  protected override async Task OnInitializedAsync() => statuses = await Warehouse.GetDepartmentStatusesAsync();
+}

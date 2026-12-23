@@ -1,0 +1,40 @@
+@page "/transfers"
+@rendermode InteractiveServer
+@inject WarehouseService Warehouse
+
+<PageTitle>Transfer approvals</PageTitle>
+<div class="page-heading"><div><p class="eyebrow">WORKFORCE PLANNING</p><h1>Transfer approvals</h1></div></div>
+
+<div class="table-card">
+  @if (transfers.Count == 0)
+  {
+    <div class="empty-state"><strong>No pending transfers</strong><p>Recommendations appear here for manager approval.</p></div>
+  }
+  else
+  {
+    <table>
+      <thead><tr><th>Employee</th><th>Transfer</th><th>Reason</th><th>Action</th></tr></thead>
+      <tbody>
+      @foreach (var transfer in transfers)
+      {
+        <tr>
+          <td><strong>@transfer.Employee?.FirstName @transfer.Employee?.LastName</strong></td>
+          <td>@transfer.SourceDepartment?.Name → @transfer.TargetDepartment?.Name</td>
+          <td>@transfer.Reason</td>
+          <td><button class="primary-button" @onclick="() => Decide(transfer.Id, true)">Approve</button> <button class="secondary-button" @onclick="() => Decide(transfer.Id, false)">Reject</button></td>
+        </tr>
+      }
+      </tbody>
+    </table>
+  }
+</div>
+
+@code {
+  private IReadOnlyCollection<TransferRequest> transfers = Array.Empty<TransferRequest>();
+  protected override async Task OnInitializedAsync() => transfers = await Warehouse.GetPendingTransfersAsync();
+  private async Task Decide(Guid id, bool approve)
+  {
+    await Warehouse.DecideTransferAsync(id, approve, approve ? null : "Rejected by manager");
+    transfers = await Warehouse.GetPendingTransfersAsync();
+  }
+}

@@ -1,0 +1,75 @@
+@page "/operations"
+@rendermode InteractiveServer
+@inject WarehouseDbContext Db
+@inject WarehouseService Warehouse
+
+<PageTitle>Live operations</PageTitle>
+<div class="page-heading"><div><p class="eyebrow">SHIFT CONTROL</p><h1>Live operations</h1></div></div>
+
+@if (workloads == null)
+{
+  <p class="muted">Loading workloads...</p>
+}
+else
+{
+  <div class="table-card">
+    <table>
+      <thead><tr><th>Department</th><th>Remaining</th><th>Progress</th><th>Deadline</th><th>Record work</th></tr></thead>
+      <tbody>
+      @foreach (var workload in workloads)
+      {
+        var total = workload.OriginalColli + workload.AdditionalColli;
+        var progress = total == 0 ? 0 : (int)(workload.CompletedColli * 100.0 / total);
+        <tr>
+          <td><strong>@workload.Department?.Name</strong><small>@workload.Priority priority</small></td>
+          <td>@(total - workload.CompletedColli) colli</td>
+          <td><div class="table-progress"><span style="width:@progress%"></span></div><small>@progress%</small></td>
+          <td>@workload.Deadline.ToLocalTime().ToString("HH:mm")</td>
+          <td>
+            <div class="inline-form">
+              <input type="number" min="1" @bind="ProgressValues[workload.Id]" aria-label="Completed colli" />
+              <button class="primary-button" @onclick="() => RecordProgress(workload.Id)">Record</button>
+            </div>
+            @if (MessageWorkloadId == workload.Id)
+            {
+              <small class="success">@message</small>
+            }
+          </td>
+        </tr>
+      }
+      </tbody>
+    </table>
+  </div>
+}
+
+@code {
+  private List<Workload>? workloads;
+  private Dictionary<Guid,int> ProgressValues = new();
+  private string message = "";
+  private Guid? MessageWorkloadId;
+
+  protected override async Task OnInitializedAsync() => await Reload();
+
+  private async Task Reload()
+  {
+    workloads = await Db.Workloads.Include(x => x.Department).OrderBy(x => x.Department!.Name).ToListAsync();
+    foreach (var workload in workloads)
+      ProgressValues.TryAdd(workload.Id, 50);
+  }
+
+  private async Task RecordProgress(Guid workloadId)
+  {
+    try
+    {
+      await Warehouse.RecordProgressAsync(workloadId, ProgressValues[workloadId], "Live operations update");
+      message = "Progress recorded";
+      MessageWorkloadId = workloadId;
+      await Reload();
+    }
+    catch (Exception ex)
+    {
+      message = ex.Message;
+      MessageWorkloadId = workloadId;
+    }
+  }
+}
