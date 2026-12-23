@@ -147,9 +147,8 @@
   private async Task<Guid?> GetDepartmentScope()
   {
     var user = (await AuthenticationStateTask).User;
-    return user.IsInRole(UserRole.DepartmentManager.ToString()) &&
-           Guid.TryParse(user.FindFirstValue("department_id"), out var departmentId)
-      ? departmentId
-      : null;
+    if (!user.IsInRole(UserRole.DepartmentManager.ToString())) return null;
+    return Guid.TryParse(user.FindFirstValue("department_id"), out var departmentId)
+      ? departmentId : Guid.Empty;
   }
 }

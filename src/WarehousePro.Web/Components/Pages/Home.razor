@@ -69,8 +69,12 @@ else
   {
     statuses = await Warehouse.GetDepartmentStatusesAsync();
     var user = (await AuthenticationStateTask).User;
-    if (user.IsInRole(UserRole.DepartmentManager.ToString()) &&
-        Guid.TryParse(user.FindFirstValue("department_id"), out var departmentId))
-      statuses = statuses.Where(x => x.Department.Id == departmentId).ToArray();
+    if (user.IsInRole(UserRole.DepartmentManager.ToString()))
+    {
+      var hasScope = Guid.TryParse(user.FindFirstValue("department_id"), out var departmentId);
+      statuses = hasScope
+        ? statuses.Where(x => x.Department.Id == departmentId).ToArray()
+        : Array.Empty<DepartmentStatus>();
+    }
   }
 }

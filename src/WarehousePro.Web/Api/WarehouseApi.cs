@@ -187,7 +187,7 @@ public static class WarehouseApi
         api.MapGet("/transfers/recommendations", async (DateTime? workDate, ClaimsPrincipal user,
             WarehouseService service, CancellationToken ct) =>
         {
-            var recommendations = await service.GetTransferRecommendationsAsync(workDate, ct);
+            var recommendations = await service.GetTransferRecommendationsAsync(workDate, GetDepartmentScope(user), ct);
             var scope = GetDepartmentScope(user);
             return Results.Ok(scope.HasValue
                 ? recommendations.Where(x => x.TargetDepartmentId == scope.Value)

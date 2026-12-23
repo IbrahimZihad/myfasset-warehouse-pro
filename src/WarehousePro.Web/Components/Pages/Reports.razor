@@ -2,6 +2,7 @@
 @attribute [Authorize(Roles = "SuperAdmin,WarehouseManager,DepartmentManager")]
 @inject WarehouseDbContext Db
 @inject WarehouseService Warehouse
+@using System.Security.Claims
 
 <PageTitle>Warehouse reports</PageTitle>
 <div class="page-heading">
@@ -69,6 +70,7 @@
   private Guid? departmentFilter;
   private List<Department> departments = new();
   private List<ReportRow> rows = new();
+  [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
 
   private string DailyCsvUrl
   {
@@ -81,18 +83,25 @@
 
   protected override async Task OnInitializedAsync()
   {
-    departments = await Db.Departments.Where(x => x.IsActive).OrderBy(x => x.Name).ToListAsync();
+    var scope = await GetDepartmentScope();
+    var departmentQuery = Db.Departments.Where(x => x.IsActive);
+    if (scope.HasValue) departmentQuery = departmentQuery.Where(x => x.Id == scope.Value);
+    departments = await departmentQuery.OrderBy(x => x.Name).ToListAsync();
+    if (scope.HasValue) departmentFilter = scope.Value;
     await LoadReport();
   }
 
   private async Task LoadReport()
   {
+    var scope = await GetDepartmentScope();
     var workloads = await Db.Workloads.Include(x => x.Department)
       .Where(x => x.WorkDate.Date == reportDate.Date &&
-                  (!departmentFilter.HasValue || x.DepartmentId == departmentFilter.Value))
+                  (!departmentFilter.HasValue || x.DepartmentId == departmentFilter.Value) &&
+                  (!scope.HasValue || x.DepartmentId == scope.Value))
       .ToDictionaryAsync(x => x.DepartmentId);
     var forecasts = await Warehouse.GetDepartmentStatusesAsync(reportDate);
-    rows = forecasts.Where(x => !departmentFilter.HasValue || x.Department.Id == departmentFilter.Value)
+    rows = forecasts.Where(x => (!departmentFilter.HasValue || x.Department.Id == departmentFilter.Value) &&
+                                (!scope.HasValue || x.Department.Id == scope.Value))
       .Select(x =>
       {
         workloads.TryGetValue(x.Department.Id, out var workload);
@@ -105,5 +114,13 @@
   {
     var url = $"/api/reports/{report}.csv?from={Uri.EscapeDataString(fromDate.ToString("yyyy-MM-dd"))}&to={Uri.EscapeDataString(toDate.ToString("yyyy-MM-dd"))}";
     return departmentFilter.HasValue ? $"{url}&departmentId={departmentFilter}" : url;
+  }
+
+  private async Task<Guid?> GetDepartmentScope()
+  {
+    var user = (await AuthenticationStateTask).User;
+    if (!user.IsInRole(UserRole.DepartmentManager.ToString())) return null;
+    return Guid.TryParse(user.FindFirstValue("department_id"), out var departmentId)
+      ? departmentId : Guid.Empty;
   }
 }

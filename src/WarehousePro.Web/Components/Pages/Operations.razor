@@ -2,6 +2,7 @@
 @attribute [Authorize(Roles = "SuperAdmin,WarehouseManager,DepartmentManager")]
 @inject WarehouseDbContext Db
 @inject WarehouseService Warehouse
+@using System.Security.Claims
 
 <PageTitle>Live operations</PageTitle>
 <div class="page-heading"><div><p class="eyebrow">SHIFT CONTROL</p><h1>Live operations</h1></div></div>
@@ -65,15 +66,23 @@ else
   private Dictionary<Guid,int> ProgressValues = new();
   private string message = "";
   private Guid? MessageWorkloadId;
+  [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
 
   protected override async Task OnInitializedAsync() => await Reload();
 
   private async Task Reload()
   {
+    var user = (await AuthenticationStateTask).User;
+    var scope = user.IsInRole(UserRole.DepartmentManager.ToString())
+      ? Guid.TryParse(user.FindFirstValue("department_id"), out var departmentScope) ? departmentScope : Guid.Empty
+      : (Guid?)null;
     workloads = await Db.Workloads.Include(x => x.Department)
-      .Where(x => x.WorkDate.Date == DateTime.Today)
+      .Where(x => x.WorkDate.Date == DateTime.Today && (!scope.HasValue || x.DepartmentId == scope.Value))
       .OrderBy(x => x.Department!.Name).ToListAsync();
-    forecasts = await Warehouse.GetDepartmentStatusesAsync();
+    var allForecasts = await Warehouse.GetDepartmentStatusesAsync();
+    forecasts = scope.HasValue
+      ? allForecasts.Where(x => x.Department.Id == scope.Value).ToArray()
+      : allForecasts;
     foreach (var workload in workloads)
       ProgressValues.TryAdd(workload.Id, 1);
   }

@@ -635,12 +635,18 @@ public class WarehouseService(WarehouseDbContext db)
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task<IReadOnlyCollection<TransferRequest>> GetPendingTransfersAsync(CancellationToken ct = default) =>
-        await db.TransferRequests.Include(x => x.Employee).Include(x => x.SourceDepartment).Include(x => x.TargetDepartment)
-            .Where(x => x.Status == TransferStatus.Pending).OrderByDescending(x => x.RequestedAt).ToListAsync(ct);
+    public async Task<IReadOnlyCollection<TransferRequest>> GetPendingTransfersAsync(
+        Guid? departmentScope = null, CancellationToken ct = default)
+    {
+        var query = db.TransferRequests.Include(x => x.Employee).Include(x => x.SourceDepartment).Include(x => x.TargetDepartment)
+            .Where(x => x.Status == TransferStatus.Pending);
+        if (departmentScope.HasValue)
+            query = query.Where(x => x.SourceDepartmentId == departmentScope.Value || x.TargetDepartmentId == departmentScope.Value);
+        return await query.OrderByDescending(x => x.RequestedAt).ToListAsync(ct);
+    }
 
     public async Task<IReadOnlyCollection<TransferCandidate>> GetTransferRecommendationsAsync(
-        DateTime? workDate = null, CancellationToken ct = default)
+        DateTime? workDate = null, Guid? targetDepartmentScope = null, CancellationToken ct = default)
     {
         var date = workDate?.Date ?? DateTime.Today;
         var status = (await GetDepartmentStatusesAsync(date, ct)).ToDictionary(x => x.Department.Id);
@@ -665,6 +671,8 @@ public class WarehouseService(WarehouseDbContext db)
 
         foreach (var target in status.Values.OrderByDescending(x => x.RequiredEmployees - x.CapacityEmployees))
         {
+            if (targetDepartmentScope.HasValue && target.Department.Id != targetDepartmentScope.Value)
+                continue;
             var needed = target.Workload == null
                 ? 0
                 : Math.Max(0, target.RequiredEmployees - target.CapacityEmployees);

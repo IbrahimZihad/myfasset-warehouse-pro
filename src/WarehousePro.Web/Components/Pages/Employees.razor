@@ -3,6 +3,7 @@
 @rendermode InteractiveServer
 @inject WarehouseDbContext Db
 @inject WarehouseService Warehouse
+@using System.Security.Claims
 
 <PageTitle>Employees</PageTitle>
 <div class="page-heading"><div><p class="eyebrow">WORKFORCE</p><h1>Employees</h1></div></div>
@@ -94,10 +95,17 @@
   private decimal initialProductivity = 100, productivityRate = 100;
   private string measurementPeriod = "Manager entered";
   private string message = "", messageClass = "";
+  [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
 
   protected override async Task OnInitializedAsync()
   {
-    departments = await Db.Departments.Where(x => x.IsActive).OrderBy(x => x.Name).ToListAsync();
+    var user = (await AuthenticationStateTask).User;
+    var scope = user.IsInRole(UserRole.DepartmentManager.ToString())
+      ? Guid.TryParse(user.FindFirstValue("department_id"), out var departmentScope) ? departmentScope : Guid.Empty
+      : (Guid?)null;
+    var departmentQuery = Db.Departments.Where(x => x.IsActive);
+    if (scope.HasValue) departmentQuery = departmentQuery.Where(x => x.Id == scope.Value);
+    departments = await departmentQuery.OrderBy(x => x.Name).ToListAsync();
     await Reload();
     if (departments.Count > 0)
     {
@@ -109,9 +117,16 @@
 
   private async Task Reload()
   {
-    employees = await Db.Employees.Include(x => x.DefaultDepartment)
-      .Where(x => x.IsActive).OrderBy(x => x.LastName).ToListAsync();
-    var qualifications = await Db.EmployeeSkills.Include(x => x.Department).ToListAsync();
+    var user = (await AuthenticationStateTask).User;
+    var scope = user.IsInRole(UserRole.DepartmentManager.ToString())
+      ? Guid.TryParse(user.FindFirstValue("department_id"), out var departmentScope) ? departmentScope : Guid.Empty
+      : (Guid?)null;
+    var employeeQuery = Db.Employees.Include(x => x.DefaultDepartment).Where(x => x.IsActive);
+    if (scope.HasValue) employeeQuery = employeeQuery.Where(x => x.DefaultDepartmentId == scope.Value);
+    employees = await employeeQuery.OrderBy(x => x.LastName).ToListAsync();
+    var qualificationsQuery = Db.EmployeeSkills.Include(x => x.Department);
+    if (scope.HasValue) qualificationsQuery = qualificationsQuery.Where(x => x.DepartmentId == scope.Value);
+    var qualifications = await qualificationsQuery.ToListAsync();
     skills = qualifications.GroupBy(x => x.EmployeeId).ToDictionary(
       group => group.Key,
       group => string.Join(", ", group.Where(x => x.IsApproved && x.Department != null)

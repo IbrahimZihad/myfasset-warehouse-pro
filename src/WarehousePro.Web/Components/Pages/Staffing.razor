@@ -2,6 +2,7 @@
 @attribute [Authorize(Roles = "SuperAdmin,WarehouseManager,DepartmentManager")]
 @inject WarehouseDbContext Db
 @inject WarehouseService Warehouse
+@using System.Security.Claims
 
 <PageTitle>Attendance and shifts</PageTitle>
 <div class="page-heading">
@@ -22,17 +23,20 @@
     <button class="primary-button" @onclick="Schedule">Save shift</button>
     @if (!string.IsNullOrWhiteSpace(message)) { <p class="form-message @messageClass">@message</p> }
   </section>
-  <section class="form-card">
-    <h2>Configure a shift pattern</h2>
-    <p>Create shift patterns, including overnight or extended shifts. Breaks are deducted from productive time.</p>
-    <div class="form-grid">
-      <label>Shift name<input @bind="newShiftName" maxlength="50" placeholder="Evening / Extended" /></label>
-      <label>Break (minutes)<input type="number" min="0" @bind="newShiftBreak" /></label>
-      <label>Start time<input type="time" @bind="newShiftStart" /></label>
-      <label>End time<input type="time" @bind="newShiftEnd" /></label>
-    </div>
-    <button class="secondary-button" @onclick="CreateShift">Add shift pattern</button>
-  </section>
+  @if (canManageShiftPatterns)
+  {
+    <section class="form-card">
+      <h2>Configure a shift pattern</h2>
+      <p>Create shift patterns, including overnight or extended shifts. Breaks are deducted from productive time.</p>
+      <div class="form-grid">
+        <label>Shift name<input @bind="newShiftName" maxlength="50" placeholder="Evening / Extended" /></label>
+        <label>Break (minutes)<input type="number" min="0" @bind="newShiftBreak" /></label>
+        <label>Start time<input type="time" @bind="newShiftStart" /></label>
+        <label>End time<input type="time" @bind="newShiftEnd" /></label>
+      </div>
+      <button class="secondary-button" @onclick="CreateShift">Add shift pattern</button>
+    </section>
+  }
   <section class="form-card attendance-info">
     <h2>Attendance drives the forecast</h2>
     <p>Mark attendance as employees arrive. Absent, sick, leave, and finished-shift employees contribute no capacity. Break minutes are deducted from remaining productive time.</p>
@@ -94,14 +98,30 @@
   private Guid employeeId, departmentId, shiftId;
   private string message = "", messageClass = "";
   private string newShiftName = "";
+  private bool canManageShiftPatterns;
+  [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
   private int newShiftBreak = 30;
   private TimeOnly newShiftStart = new(14, 0);
   private TimeOnly newShiftEnd = new(22, 0);
 
   protected override async Task OnInitializedAsync()
   {
-    employees = await Db.Employees.Where(x => x.IsActive).OrderBy(x => x.LastName).ToListAsync();
-    departments = await Db.Departments.Where(x => x.IsActive).OrderBy(x => x.Name).ToListAsync();
+    var authUser = (await AuthenticationStateTask).User;
+    var scope = authUser.IsInRole(UserRole.DepartmentManager.ToString())
+      ? Guid.TryParse(authUser.FindFirstValue("department_id"), out var departmentScope) ? departmentScope : Guid.Empty
+      : (Guid?)null;
+    canManageShiftPatterns = !authUser.IsInRole(UserRole.DepartmentManager.ToString());
+    var departmentQuery = Db.Departments.Where(x => x.IsActive);
+    if (scope.HasValue) departmentQuery = departmentQuery.Where(x => x.Id == scope.Value);
+    departments = await departmentQuery.OrderBy(x => x.Name).ToListAsync();
+    var employeeQuery = Db.Employees.Where(x => x.IsActive);
+    if (scope.HasValue)
+    {
+      var qualifiedEmployees = await Db.EmployeeSkills.Where(x => x.DepartmentId == scope.Value && x.IsApproved)
+        .Select(x => x.EmployeeId).ToListAsync();
+      employeeQuery = employeeQuery.Where(x => qualifiedEmployees.Contains(x.Id));
+    }
+    employees = await employeeQuery.OrderBy(x => x.LastName).ToListAsync();
     shifts = await Db.Shifts.Where(x => x.IsActive).OrderBy(x => x.StartTime).ToListAsync();
     if (employees.Count > 0) employeeId = employees[0].Id;
     if (departments.Count > 0) departmentId = departments[0].Id;
@@ -111,8 +131,13 @@
 
   private async Task Load()
   {
+    var user = (await AuthenticationStateTask).User;
+    var scope = user.IsInRole(UserRole.DepartmentManager.ToString())
+      ? Guid.TryParse(user.FindFirstValue("department_id"), out var departmentScope) ? departmentScope : Guid.Empty
+      : (Guid?)null;
     var shiftsForDay = await Db.EmployeeShifts.Include(x => x.Employee).Include(x => x.Department).Include(x => x.Shift)
-      .Where(x => x.WorkDate.Date == workDate.Date).OrderBy(x => x.Employee!.LastName).ToListAsync();
+      .Where(x => x.WorkDate.Date == workDate.Date && (!scope.HasValue || x.DepartmentId == scope.Value))
+      .OrderBy(x => x.Employee!.LastName).ToListAsync();
     rows = shiftsForDay.Select(x => new AttendanceRow
     {
       Id = x.Id,
@@ -138,6 +163,8 @@
   {
     try
     {
+      if (departments.All(x => x.Id != departmentId) || employees.All(x => x.Id != employeeId))
+        throw new InvalidOperationException("You cannot schedule that employee or department.");
       await Warehouse.ScheduleEmployeeAsync(employeeId, departmentId, shiftId, workDate);
       message = "Shift scheduled.";
       messageClass = "success-text";
@@ -150,6 +177,7 @@
   {
     try
     {
+      if (!canManageShiftPatterns) throw new InvalidOperationException("Only warehouse administrators can configure shift patterns.");
       var createdId = await Warehouse.CreateShiftAsync(newShiftName, newShiftStart, newShiftEnd, newShiftBreak);
       shifts = await Db.Shifts.Where(x => x.IsActive).OrderBy(x => x.StartTime).ToListAsync();
       shiftId = createdId;

@@ -1,6 +1,7 @@
 @page "/transfers"
 @attribute [Authorize(Roles = "SuperAdmin,WarehouseManager,DepartmentManager")]
 @inject WarehouseService Warehouse
+@using System.Security.Claims
 @code {
   [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
 }
@@ -65,13 +66,15 @@
   private IReadOnlyCollection<TransferRequest> transfers = Array.Empty<TransferRequest>();
   private IReadOnlyCollection<TransferCandidate> recommendations = Array.Empty<TransferCandidate>();
   private string message = "", messageClass = "";
+  [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
 
   protected override async Task OnInitializedAsync() => await Reload();
 
   private async Task Reload()
   {
-    transfers = await Warehouse.GetPendingTransfersAsync();
-    recommendations = await Warehouse.GetTransferRecommendationsAsync();
+    var scope = await GetDepartmentScope();
+    transfers = await Warehouse.GetPendingTransfersAsync(scope);
+    recommendations = await Warehouse.GetTransferRecommendationsAsync(null, scope);
   }
 
   private async Task Request(TransferCandidate candidate)
@@ -96,5 +99,13 @@
       ? managerId : (Guid?)null;
     await Warehouse.DecideTransferAsync(id, approve, approve ? null : "Rejected by manager", userId);
     await Reload();
+  }
+
+  private async Task<Guid?> GetDepartmentScope()
+  {
+    var user = (await AuthenticationStateTask).User;
+    if (!user.IsInRole(UserRole.DepartmentManager.ToString())) return null;
+    return Guid.TryParse(user.FindFirstValue("department_id"), out var departmentId)
+      ? departmentId : Guid.Empty;
   }
 }
