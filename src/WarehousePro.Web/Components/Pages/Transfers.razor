@@ -2,9 +2,6 @@
 @attribute [Authorize(Roles = "SuperAdmin,WarehouseManager,DepartmentManager")]
 @inject WarehouseService Warehouse
 @using System.Security.Claims
-@code {
-  [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
-}
 
 <PageTitle>Transfer approvals</PageTitle>
 <div class="page-heading"><div><p class="eyebrow">WORKFORCE PLANNING</p><h1>Transfer approvals</h1></div></div>

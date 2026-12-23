@@ -124,7 +124,7 @@
     var employeeQuery = Db.Employees.Include(x => x.DefaultDepartment).Where(x => x.IsActive);
     if (scope.HasValue) employeeQuery = employeeQuery.Where(x => x.DefaultDepartmentId == scope.Value);
     employees = await employeeQuery.OrderBy(x => x.LastName).ToListAsync();
-    var qualificationsQuery = Db.EmployeeSkills.Include(x => x.Department);
+    IQueryable<EmployeeSkill> qualificationsQuery = Db.EmployeeSkills.Include(x => x.Department);
     if (scope.HasValue) qualificationsQuery = qualificationsQuery.Where(x => x.DepartmentId == scope.Value);
     var qualifications = await qualificationsQuery.ToListAsync();
     skills = qualifications.GroupBy(x => x.EmployeeId).ToDictionary(
