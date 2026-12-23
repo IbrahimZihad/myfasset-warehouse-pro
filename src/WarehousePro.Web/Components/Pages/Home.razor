@@ -23,7 +23,7 @@ else
     <article class="metric-card"><span>Total workload</span><strong>@statuses.Sum(x => x.Workload is null ? 0 : x.Workload.OriginalColli + x.Workload.AdditionalColli).ToString("N0")</strong><small>Colli today</small></article>
     <article class="metric-card"><span>Completed</span><strong>@statuses.Sum(x => x.Workload?.CompletedColli ?? 0).ToString("N0")</strong><small>Colli recorded</small></article>
     <article class="metric-card"><span>Remaining</span><strong>@statuses.Sum(x => x.RemainingColli).ToString("N0")</strong><small>Colli left</small></article>
-    <article class="metric-card"><span>Attention</span><strong>@statuses.Count(x => x.Status != "On track" && x.Status != "Complete" && x.Status != "No workload")</strong><small>Departments</small></article>
+    <article class="metric-card"><span>Extra employee-hours</span><strong>@statuses.Sum(x => x.ExtraEmployeeHours).ToString("0.0")</strong><small>Forecast beyond scheduled shift</small></article>
   </section>
 
   <section class="section-heading">
@@ -46,9 +46,13 @@ else
         }
         <div class="department-stats">
           <div><span>Required</span><strong>@item.RequiredEmployees</strong></div>
-          <div><span>Assigned</span><strong>@item.AssignedEmployees</strong></div>
-          <div><span>Available</span><strong>@item.AvailableEmployees</strong></div>
+          <div><span>Present / scheduled</span><strong>@item.PresentEmployees / @item.ScheduledEmployees</strong></div>
+          <div><span>Extra hours</span><strong>@item.ExtraEmployeeHours.ToString("0.0")</strong></div>
         </div>
+        @if (item.ProjectedCompletionAt.HasValue)
+        {
+          <p class="forecast-finish">Projected finish: <strong>@item.ProjectedCompletionAt.Value.ToString("HH:mm")</strong></p>
+        }
         @if (item.Warnings.Count > 0)
         {
           <p class="warning">@item.Warnings.First()</p>

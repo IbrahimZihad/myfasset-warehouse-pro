@@ -24,23 +24,23 @@ public sealed record DepartmentStatus(
 
 public class WarehouseService(WarehouseDbContext db)
 {
-    public async Task<IReadOnlyCollection<DepartmentStatus>> GetDepartmentStatusesAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyCollection<DepartmentStatus>> GetDepartmentStatusesAsync(DateTime? workDate = null, CancellationToken ct = default)
     {
         var departments = await db.Departments.Where(x => x.IsActive).OrderBy(x => x.Name).ToListAsync(ct);
         var result = new List<DepartmentStatus>();
-        var today = DateTime.Today;
+        var targetDate = workDate?.Date ?? DateTime.Today;
         var now = DateTime.Now;
 
         foreach (var department in departments)
         {
             var workload = await db.Workloads
-                .Where(x => x.DepartmentId == department.Id && x.WorkDate.Date == today)
+                .Where(x => x.DepartmentId == department.Id && x.WorkDate.Date == targetDate)
                 .OrderByDescending(x => x.WorkDate)
                 .FirstOrDefaultAsync(ct);
             var scheduled = await db.EmployeeShifts
                 .Include(x => x.Employee)
                 .Include(x => x.Shift)
-                .Where(x => x.DepartmentId == department.Id && x.WorkDate.Date == today && x.Employee!.IsActive)
+                .Where(x => x.DepartmentId == department.Id && x.WorkDate.Date == targetDate && x.Employee!.IsActive)
                 .ToListAsync(ct);
             var scheduledIds = scheduled.Select(x => x.EmployeeId).ToArray();
             var skills = await db.EmployeeSkills
@@ -190,13 +190,6 @@ public class WarehouseService(WarehouseDbContext db)
         workload.Notes = string.IsNullOrWhiteSpace(notes) ? workload.Notes : notes;
         workload.UpdatedAt = DateTime.UtcNow;
         workload.Revision++;
-        db.WorkProgresses.Add(new WorkProgress
-        {
-            WorkloadId = workloadId,
-            CompletedColli = 0,
-            RecordedBy = "Manager",
-            Notes = $"Additional workload added: {additionalColli} colli. {notes}"
-        });
         db.AuditLogs.Add(new AuditLog
         {
             Action = "Workload.AdditionalColliAdded",
@@ -312,6 +305,7 @@ public class WarehouseService(WarehouseDbContext db)
             existing.Status = workload.CompletedColli >= workload.OriginalColli + workload.AdditionalColli
                 ? WorkloadStatus.Completed : WorkloadStatus.Planned;
             existing.UpdatedAt = DateTime.UtcNow;
+            existing.Revision++;
         }
 
         db.AuditLogs.Add(new AuditLog

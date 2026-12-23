@@ -100,7 +100,7 @@
       .OrderBy(x => x.Department!.Name).ToListAsync();
     if (workloads.Count > 0 && !workloads.Any(x => x.Id == selectedWorkloadId))
       selectedWorkloadId = workloads[0].Id;
-    forecasts = await Warehouse.GetDepartmentStatusesAsync();
+    forecasts = await Warehouse.GetDepartmentStatusesAsync(workDate);
     message = "";
   }
 
