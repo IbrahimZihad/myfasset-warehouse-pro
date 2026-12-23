@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("WarehousePro.Web")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+d83b0c49e47c8e6b7e6bf78ffcc47e35058a661e")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+7ed99c6447234eb788eef22e713f1180e4819cfb")]
 [assembly: System.Reflection.AssemblyProductAttribute("WarehousePro.Web")]
 [assembly: System.Reflection.AssemblyTitleAttribute("WarehousePro.Web")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
