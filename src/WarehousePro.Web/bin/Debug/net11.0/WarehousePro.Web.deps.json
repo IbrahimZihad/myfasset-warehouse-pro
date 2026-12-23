@@ -10,6 +10,7 @@
         "dependencies": {
           "Microsoft.EntityFrameworkCore.Design": "11.0.1",
           "Microsoft.EntityFrameworkCore.InMemory": "11.0.1",
+          "Microsoft.EntityFrameworkCore.Relational": "11.0.1",
           "Npgsql.EntityFrameworkCore.PostgreSQL": "11.0.0"
         },
         "runtime": {
