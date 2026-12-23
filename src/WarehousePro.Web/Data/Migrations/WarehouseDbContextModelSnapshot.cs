@@ -16,7 +16,7 @@ partial class WarehouseDbContextModelSnapshot : ModelSnapshot
     // If you encounter a merge conflict in the line below, it means you need to
     // discard one of the migration branches and recreate its migrations on top of
     // the other branch. See https://aka.ms/efcore-docs-migrations-conflicts for more info.
-    public override string LastMigrationId => "20261223082723_InitialCreate";
+    public override string LastMigrationId => "20261223083320_WorkforceAdminAndReports";
 
     protected override void BuildModel(ModelBuilder modelBuilder)
     {
@@ -416,6 +416,8 @@ partial class WarehouseDbContextModelSnapshot : ModelSnapshot
 
                 b.HasKey("Id");
 
+                b.HasIndex("DepartmentId");
+
                 b.HasIndex("Email")
                     .IsUnique();
 
@@ -635,6 +637,15 @@ partial class WarehouseDbContextModelSnapshot : ModelSnapshot
                 b.Navigation("SourceDepartment");
 
                 b.Navigation("TargetDepartment");
+            });
+
+        modelBuilder.Entity("WarehousePro.Web.Models.UserAccount", b =>
+            {
+                b.HasOne("WarehousePro.Web.Models.Department", "Department")
+                    .WithMany()
+                    .HasForeignKey("DepartmentId");
+
+                b.Navigation("Department");
             });
 
         modelBuilder.Entity("WarehousePro.Web.Models.WorkProgress", b =>
