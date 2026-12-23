@@ -1,0 +1,87 @@
+@page "/users"
+@attribute [Authorize(Roles = "SuperAdmin")]
+@inject WarehouseDbContext Db
+@inject WarehouseService Warehouse
+
+<PageTitle>User management</PageTitle>
+<div class="page-heading"><div><p class="eyebrow">ACCESS CONTROL</p><h1>User management</h1></div></div>
+<div class="planning-grid">
+  <section class="form-card">
+    <h2>Create a user</h2>
+    <div class="form-grid">
+      <label>Name<input @bind="name" maxlength="100" /></label>
+      <label>Email<input type="email" @bind="email" maxlength="200" /></label>
+      <label>Role<select @bind="role"><option value="@UserRole.WarehouseManager">Warehouse Manager</option><option value="@UserRole.DepartmentManager">Department Manager</option><option value="@UserRole.Employee">Employee</option><option value="@UserRole.SuperAdmin">Super Admin</option></select></label>
+      @if (role == UserRole.DepartmentManager)
+      {
+        <label>Department<select @bind="departmentId">@foreach (var department in departments.Where(x => x.IsActive)) { <option value="@department.Id">@department.Name</option> }</select></label>
+      }
+      <label>Password (12+ characters)<input type="password" @bind="password" autocomplete="new-password" /></label>
+    </div>
+    <button class="primary-button" @onclick="Create">Create user</button>
+    @if (!string.IsNullOrWhiteSpace(message)) { <p class="form-message @messageClass">@message</p> }
+  </section>
+  <section class="table-card">
+    <table>
+      <thead><tr><th>User</th><th>Email</th><th>Role</th><th>Department scope</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody>
+      @foreach (var user in users)
+      {
+        <tr>
+          <td><strong>@user.Name</strong></td>
+          <td>@user.Email</td>
+          <td>@user.Role</td>
+          <td>@(user.Department?.Name ?? "All departments")</td>
+          <td>@(user.IsActive ? "Active" : "Inactive")</td>
+          <td>@if (user.IsActive) { <button class="secondary-button" @onclick="() => Deactivate(user.Id)">Deactivate</button> }</td>
+        </tr>
+      }
+      </tbody>
+    </table>
+  </section>
+</div>
+
+@code {
+  private List<UserAccount> users = new();
+  private List<Department> departments = new();
+  private string name = "", email = "", password = "", message = "", messageClass = "";
+  private UserRole role = UserRole.WarehouseManager;
+  private Guid? departmentId;
+
+  protected override async Task OnInitializedAsync()
+  {
+    departments = await Db.Departments.OrderBy(x => x.Name).ToListAsync();
+    departmentId = departments.FirstOrDefault(x => x.IsActive)?.Id;
+    await Load();
+  }
+
+  private async Task Load()
+  {
+    users = await Db.Users.Include(x => x.Department).OrderBy(x => x.Email).ToListAsync();
+  }
+
+  private async Task Create()
+  {
+    try
+    {
+      await Warehouse.CreateUserAsync(name, email, password, role, departmentId);
+      message = "User created.";
+      messageClass = "success-text";
+      name = email = password = "";
+      await Load();
+    }
+    catch (Exception ex) { message = ex.Message; messageClass = "error-text"; }
+  }
+
+  private async Task Deactivate(Guid userId)
+  {
+    try
+    {
+      await Warehouse.DeactivateUserAsync(userId);
+      message = "User deactivated.";
+      messageClass = "success-text";
+      await Load();
+    }
+    catch (Exception ex) { message = ex.Message; messageClass = "error-text"; }
+  }
+}

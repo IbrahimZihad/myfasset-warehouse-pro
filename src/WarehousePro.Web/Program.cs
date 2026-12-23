@@ -87,12 +87,14 @@ app.MapPost("/auth/login", async (HttpContext context, WarehouseDbContext db, IA
     if (hasher.VerifyHashedPassword(user, user.PasswordHash, password) == PasswordVerificationResult.Failed)
         return Results.Redirect("/login?error=Invalid credentials");
 
-    var claims = new[]
+    var claims = new List<System.Security.Claims.Claim>
     {
         new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.NameIdentifier, user.Id.ToString()),
         new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Name, user.Name),
         new System.Security.Claims.Claim(System.Security.Claims.ClaimTypes.Role, user.Role.ToString())
     };
+    if (user.DepartmentId.HasValue)
+        claims.Add(new System.Security.Claims.Claim("department_id", user.DepartmentId.Value.ToString()));
     var identity = new System.Security.Claims.ClaimsIdentity(claims, CookieAuthenticationDefaults.AuthenticationScheme);
     await context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
         new System.Security.Claims.ClaimsPrincipal(identity));

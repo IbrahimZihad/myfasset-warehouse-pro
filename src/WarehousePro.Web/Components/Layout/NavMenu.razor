@@ -10,6 +10,12 @@
     <NavLink href="employees"><span>♙</span> Employees</NavLink>
     <NavLink href="transfers"><span>⇄</span> Transfers</NavLink>
     <NavLink href="reports"><span>▥</span> Reports</NavLink>
+    <AuthorizeView Roles="SuperAdmin,WarehouseManager">
+      <Authorized><NavLink href="departments"><span>▣</span> Departments</NavLink></Authorized>
+    </AuthorizeView>
+    <AuthorizeView Roles="SuperAdmin">
+      <Authorized><NavLink href="users"><span>♙</span> Users</NavLink></Authorized>
+    </AuthorizeView>
   </nav>
   <form method="post" action="/auth/logout" class="logout-form"><button type="submit">Sign out</button></form>
 </aside>

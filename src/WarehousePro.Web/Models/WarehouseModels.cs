@@ -15,6 +15,7 @@ public class UserAccount
     [MaxLength(256)] public string PasswordHash { get; set; } = "";
     public UserRole Role { get; set; }
     public Guid? DepartmentId { get; set; }
+    public Department? Department { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }

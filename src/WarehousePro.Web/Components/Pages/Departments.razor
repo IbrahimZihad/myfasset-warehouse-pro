@@ -1,0 +1,81 @@
+@page "/departments"
+@attribute [Authorize(Roles = "SuperAdmin,WarehouseManager")]
+@inject WarehouseDbContext Db
+@inject WarehouseService Warehouse
+
+<PageTitle>Departments</PageTitle>
+<div class="page-heading"><div><p class="eyebrow">WAREHOUSE CONFIGURATION</p><h1>Departments</h1></div></div>
+<div class="planning-grid">
+  <section class="form-card">
+    <h2>@(editingId.HasValue ? "Edit department" : "Add department")</h2>
+    <label>Name<input @bind="name" maxlength="50" /></label>
+    <label>Code<input @bind="code" maxlength="20" /></label>
+    <label>Description<input @bind="description" maxlength="500" /></label>
+    <label>Minimum staffing<input type="number" min="0" @bind="minimumStaffing" /></label>
+    <label class="checkbox-field"><input type="checkbox" @bind="isActive" /> Active</label>
+    <button class="primary-button" @onclick="Save">Save department</button>
+    @if (editingId.HasValue) { <button class="secondary-button" @onclick="Cancel">Cancel</button> }
+    @if (!string.IsNullOrWhiteSpace(message)) { <p class="form-message @messageClass">@message</p> }
+  </section>
+  <section class="table-card">
+    <table>
+      <thead><tr><th>Department</th><th>Code</th><th>Minimum staff</th><th>Status</th><th>Action</th></tr></thead>
+      <tbody>
+      @foreach (var department in departments)
+      {
+        <tr>
+          <td><strong>@department.Name</strong><small>@department.Description</small></td>
+          <td>@department.Code</td>
+          <td>@department.MinimumStaffing</td>
+          <td>@(department.IsActive ? "Active" : "Inactive")</td>
+          <td><button class="secondary-button" @onclick="() => Edit(department)">Edit</button></td>
+        </tr>
+      }
+      </tbody>
+    </table>
+  </section>
+</div>
+
+@code {
+  private List<Department> departments = new();
+  private Guid? editingId;
+  private string name = "", code = "", description = "", message = "", messageClass = "";
+  private int minimumStaffing = 1;
+  private bool isActive = true;
+
+  protected override async Task OnInitializedAsync() => await Load();
+
+  private async Task Load() =>
+    departments = await Db.Departments.OrderBy(x => x.Name).ToListAsync();
+
+  private void Edit(Department department)
+  {
+    editingId = department.Id;
+    name = department.Name;
+    code = department.Code;
+    description = department.Description ?? "";
+    minimumStaffing = department.MinimumStaffing;
+    isActive = department.IsActive;
+  }
+
+  private void Cancel()
+  {
+    editingId = null;
+    name = code = description = "";
+    minimumStaffing = 1;
+    isActive = true;
+  }
+
+  private async Task Save()
+  {
+    try
+    {
+      await Warehouse.SaveDepartmentAsync(editingId, name, code, description, minimumStaffing, isActive);
+      message = "Department saved.";
+      messageClass = "success-text";
+      Cancel();
+      await Load();
+    }
+    catch (Exception ex) { message = ex.Message; messageClass = "error-text"; }
+  }
+}
