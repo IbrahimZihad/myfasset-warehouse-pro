@@ -1,6 +1,5 @@
 @page "/employees"
-@attribute [Authorize]
-@rendermode InteractiveServer
+@attribute [Authorize(Roles = "SuperAdmin,WarehouseManager,DepartmentManager")]
 @inject WarehouseDbContext Db
 
 <PageTitle>Employees</PageTitle>
