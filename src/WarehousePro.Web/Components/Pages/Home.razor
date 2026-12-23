@@ -1,6 +1,8 @@
 @page "/"
 @attribute [Authorize(Roles = "SuperAdmin,WarehouseManager,DepartmentManager")]
+@implements IDisposable
 @inject WarehouseService Warehouse
+@inject WarehouseUpdateNotifier Updates
 @using System.Security.Claims
 
 <PageTitle>Warehouse dashboard</PageTitle>
@@ -67,6 +69,12 @@ else
   [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
   protected override async Task OnInitializedAsync()
   {
+    Updates.Updated += Refresh;
+    await Reload();
+  }
+
+  private async Task Reload()
+  {
     statuses = await Warehouse.GetDepartmentStatusesAsync();
     var user = (await AuthenticationStateTask).User;
     if (user.IsInRole(UserRole.DepartmentManager.ToString()))
@@ -77,4 +85,12 @@ else
         : Array.Empty<DepartmentStatus>();
     }
   }
+
+  private void Refresh() => _ = InvokeAsync(async () =>
+  {
+    await Reload();
+    StateHasChanged();
+  });
+
+  public void Dispose() => Updates.Updated -= Refresh;
 }

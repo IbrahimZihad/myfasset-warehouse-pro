@@ -43,7 +43,7 @@ public sealed record TransferCandidate(
     decimal RemainingShiftHours,
     string Reason);
 
-public class WarehouseService(WarehouseDbContext db)
+public class WarehouseService(WarehouseDbContext db, WarehouseUpdateNotifier? notifier = null)
 {
     public async Task<IReadOnlyCollection<DepartmentStatus>> GetDepartmentStatusesAsync(DateTime? workDate = null, CancellationToken ct = default)
     {
@@ -173,6 +173,7 @@ public class WarehouseService(WarehouseDbContext db)
         {
             throw new InvalidOperationException("Another manager updated this workload. Refresh the page and submit progress again.");
         }
+        Notify();
         return newCompleted;
     }
 
@@ -218,6 +219,7 @@ public class WarehouseService(WarehouseDbContext db)
             NewValues = $"{{\"date\":\"{date:yyyy-MM-dd}\",\"originalColli\":{originalColli},\"deadline\":\"{deadline:O}\"}}"
         });
         await db.SaveChangesAsync(ct);
+        Notify();
     }
 
     public async Task AddAdditionalWorkloadAsync(Guid workloadId, int additionalColli, string? notes, CancellationToken ct = default)
@@ -237,6 +239,7 @@ public class WarehouseService(WarehouseDbContext db)
             NewValues = $"{{\"additionalColli\":{additionalColli}}}"
         });
         await db.SaveChangesAsync(ct);
+        Notify();
     }
 
     public async Task<Guid> CreateEmployeeAsync(EmployeeEdit input, decimal productivity, CancellationToken ct = default)
@@ -282,6 +285,7 @@ public class WarehouseService(WarehouseDbContext db)
             NewValues = $"{{\"employeeNumber\":\"{employeeNumber}\",\"email\":\"{email}\"}}"
         });
         await db.SaveChangesAsync(ct);
+        Notify();
         return employee.Id;
     }
 
@@ -325,6 +329,7 @@ public class WarehouseService(WarehouseDbContext db)
             NewValues = $"{{\"name\":\"{department.Name}\",\"code\":\"{department.Code}\",\"minimumStaffing\":{minimumStaffing},\"isActive\":{isActive.ToString().ToLowerInvariant()}}}"
         });
         await db.SaveChangesAsync(ct);
+        Notify();
     }
 
     public async Task<Guid> CreateUserAsync(string name, string email, string password, UserRole role,
@@ -363,6 +368,7 @@ public class WarehouseService(WarehouseDbContext db)
             NewValues = $"{{\"email\":\"{user.Email}\",\"role\":\"{role}\",\"departmentId\":\"{departmentId}\"}}"
         });
         await db.SaveChangesAsync(ct);
+        Notify();
         return user.Id;
     }
 
@@ -381,6 +387,7 @@ public class WarehouseService(WarehouseDbContext db)
             EntityId = userId.ToString()
         });
         await db.SaveChangesAsync(ct);
+        Notify();
     }
 
     public async Task UpdateEmployeeAsync(Guid employeeId, EmployeeEdit input, CancellationToken ct = default)
@@ -410,6 +417,7 @@ public class WarehouseService(WarehouseDbContext db)
             NewValues = $"{{\"employeeNumber\":\"{number}\",\"email\":\"{email}\"}}"
         });
         await db.SaveChangesAsync(ct);
+        Notify();
     }
 
     public async Task DeactivateEmployeeAsync(Guid employeeId, CancellationToken ct = default)
@@ -427,6 +435,7 @@ public class WarehouseService(WarehouseDbContext db)
             EntityId = employeeId.ToString()
         });
         await db.SaveChangesAsync(ct);
+        Notify();
     }
 
     public async Task SetQualificationAsync(Guid employeeId, Guid departmentId, int level, bool approved,
@@ -456,6 +465,7 @@ public class WarehouseService(WarehouseDbContext db)
             NewValues = $"{{\"departmentId\":\"{departmentId}\",\"level\":{level},\"approved\":{approved.ToString().ToLowerInvariant()}}}"
         });
         await db.SaveChangesAsync(ct);
+        Notify();
     }
 
     public async Task AddProductivityRecordAsync(Guid employeeId, Guid departmentId, decimal colliPerHour,
@@ -482,6 +492,7 @@ public class WarehouseService(WarehouseDbContext db)
             NewValues = $"{{\"departmentId\":\"{departmentId}\",\"colliPerHour\":{colliPerHour}}}"
         });
         await db.SaveChangesAsync(ct);
+        Notify();
     }
 
     public async Task ScheduleEmployeeAsync(Guid employeeId, Guid departmentId, Guid shiftId, DateTime workDate,
@@ -527,6 +538,7 @@ public class WarehouseService(WarehouseDbContext db)
             NewValues = $"{{\"departmentId\":\"{departmentId}\",\"shiftId\":\"{shiftId}\",\"workDate\":\"{date:yyyy-MM-dd}\"}}"
         });
         await db.SaveChangesAsync(ct);
+        Notify();
     }
 
     public async Task<Guid> CreateShiftAsync(string name, TimeOnly startTime, TimeOnly endTime, int breakDurationMinutes,
@@ -555,6 +567,7 @@ public class WarehouseService(WarehouseDbContext db)
             NewValues = $"{{\"start\":\"{startTime:HH:mm}\",\"end\":\"{endTime:HH:mm}\",\"breakMinutes\":{breakDurationMinutes}}}"
         });
         await db.SaveChangesAsync(ct);
+        Notify();
         return shift.Id;
     }
 
@@ -595,6 +608,7 @@ public class WarehouseService(WarehouseDbContext db)
             NewValues = $"{{\"status\":\"{employeeShift.Status}\",\"breakTakenMinutes\":{breakTakenMinutes}}}"
         });
         await db.SaveChangesAsync(ct);
+        Notify();
     }
 
     public async Task AddOrUpdateWorkloadAsync(Workload workload, CancellationToken ct = default)
@@ -633,6 +647,7 @@ public class WarehouseService(WarehouseDbContext db)
             NewValues = $"{{\"departmentId\":\"{workload.DepartmentId}\",\"original\":{workload.OriginalColli},\"additional\":{workload.AdditionalColli}}}"
         });
         await db.SaveChangesAsync(ct);
+        Notify();
     }
 
     public async Task<IReadOnlyCollection<TransferRequest>> GetPendingTransfersAsync(
@@ -747,6 +762,7 @@ public class WarehouseService(WarehouseDbContext db)
             NewValues = $"{{\"targetDepartmentId\":\"{targetDepartmentId}\"}}"
         });
         await db.SaveChangesAsync(ct);
+        Notify();
     }
 
     public async Task DecideTransferAsync(Guid transferId, bool approve, string? reason,
@@ -793,6 +809,7 @@ public class WarehouseService(WarehouseDbContext db)
         });
         await db.SaveChangesAsync(ct);
         if (transaction != null) await transaction.CommitAsync(ct);
+        Notify();
     }
 
     private static decimal GetRemainingProductiveHours(EmployeeShift shift, DateTime now)
@@ -835,6 +852,8 @@ public class WarehouseService(WarehouseDbContext db)
         if (input.Phone?.Length > 30)
             throw new InvalidOperationException("Phone number must be 30 characters or fewer.");
     }
+
+    private void Notify() => notifier?.Publish();
 
     private async Task EnsureDefaultQualificationAsync(Guid employeeId, Guid departmentId, CancellationToken ct)
     {

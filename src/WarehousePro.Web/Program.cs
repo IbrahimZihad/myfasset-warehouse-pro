@@ -57,6 +57,7 @@ else
     throw new InvalidOperationException("ConnectionStrings:WarehousePro must be configured outside Development.");
 
 builder.Services.AddScoped<WarehouseService>();
+builder.Services.AddSingleton<WarehouseUpdateNotifier>();
 
 var app = builder.Build();
 

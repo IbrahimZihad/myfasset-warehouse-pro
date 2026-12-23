@@ -1,7 +1,9 @@
 @page "/operations"
 @attribute [Authorize(Roles = "SuperAdmin,WarehouseManager,DepartmentManager")]
+@implements IDisposable
 @inject WarehouseDbContext Db
 @inject WarehouseService Warehouse
+@inject WarehouseUpdateNotifier Updates
 @using System.Security.Claims
 
 <PageTitle>Live operations</PageTitle>
@@ -68,7 +70,17 @@ else
   private Guid? MessageWorkloadId;
   [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
 
-  protected override async Task OnInitializedAsync() => await Reload();
+  protected override async Task OnInitializedAsync()
+  {
+    Updates.Updated += Refresh;
+    await Reload();
+  }
+
+  private void Refresh() => _ = InvokeAsync(async () =>
+  {
+    await Reload();
+    StateHasChanged();
+  });
 
   private async Task Reload()
   {
@@ -103,4 +115,6 @@ else
       MessageWorkloadId = workloadId;
     }
   }
+
+  public void Dispose() => Updates.Updated -= Refresh;
 }
