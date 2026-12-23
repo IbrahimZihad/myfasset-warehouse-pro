@@ -13,7 +13,7 @@ using System.Reflection;
 [assembly: System.Reflection.AssemblyCompanyAttribute("WarehousePro.Tests")]
 [assembly: System.Reflection.AssemblyConfigurationAttribute("Debug")]
 [assembly: System.Reflection.AssemblyFileVersionAttribute("1.0.0.0")]
-[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+b6e9db4ce193c065aeb37d4ac188e92a62354dbe")]
+[assembly: System.Reflection.AssemblyInformationalVersionAttribute("1.0.0+b3aa2e450416cc5fed6fcb4e45c147338c47ef0e")]
 [assembly: System.Reflection.AssemblyProductAttribute("WarehousePro.Tests")]
 [assembly: System.Reflection.AssemblyTitleAttribute("WarehousePro.Tests")]
 [assembly: System.Reflection.AssemblyVersionAttribute("1.0.0.0")]
