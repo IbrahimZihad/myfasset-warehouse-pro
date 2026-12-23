@@ -416,7 +416,8 @@ public static class WarehouseApi
             foreach (var workload in workloads)
             {
                 var total = workload.OriginalColli + workload.AdditionalColli;
-                var isComplete = workload.CompletedColli >= total && finalProgress.TryGetValue(workload.Id, out var actualFinish);
+                var hasFinishTime = finalProgress.TryGetValue(workload.Id, out var actualFinish);
+                var isComplete = workload.CompletedColli >= total && hasFinishTime;
                 var variance = isComplete ? (int?)Math.Round((actualFinish - workload.Deadline).TotalMinutes) : null;
                 csv.AppendLine(string.Join(",", new[]
                 {
@@ -427,7 +428,7 @@ public static class WarehouseApi
                     total.ToString(),
                     isComplete ? Csv(actualFinish.ToString("yyyy-MM-dd HH:mm")) : "",
                     variance?.ToString() ?? "",
-                    isComplete ? (variance <= 0 ? "On time" : "Late") : "Incomplete"
+                    isComplete ? (variance.GetValueOrDefault() <= 0 ? "On time" : "Late") : "Incomplete"
                 }));
             }
             return Results.File(Encoding.UTF8.GetBytes(csv.ToString()), "text/csv", "warehouse-performance.csv");

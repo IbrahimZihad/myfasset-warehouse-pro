@@ -38,7 +38,14 @@ public class WarehouseServiceTests
 
         Assert.Equal("Present", scheduled.Status);
         Assert.Equal(30, scheduled.BreakTakenMinutes);
+        Assert.NotNull(scheduled.ActualStartTime);
         Assert.Equal(EmployeeStatus.Working, employee.Status);
+
+        await service.UpdateAttendanceAsync(scheduled.Id, EmployeeStatus.FinishedShift, 30);
+
+        Assert.Equal("Finished", scheduled.Status);
+        Assert.NotNull(scheduled.ActualEndTime);
+        Assert.Equal(EmployeeStatus.FinishedShift, employee.Status);
     }
 
     [Fact]
