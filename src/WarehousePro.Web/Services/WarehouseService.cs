@@ -20,7 +20,27 @@ public sealed record DepartmentStatus(
     decimal ExtraEmployeeHours,
     DateTime? ProjectedCompletionAt,
     int PresentEmployees,
-    int ScheduledEmployees);
+    int ScheduledEmployees,
+    int CapacityEmployees);
+
+public sealed record EmployeeEdit(
+    string EmployeeNumber,
+    string FirstName,
+    string LastName,
+    string Email,
+    string? Phone,
+    Guid DefaultDepartmentId);
+
+public sealed record TransferCandidate(
+    Guid EmployeeId,
+    string EmployeeName,
+    Guid SourceDepartmentId,
+    string SourceDepartment,
+    Guid TargetDepartmentId,
+    string TargetDepartment,
+    decimal Productivity,
+    decimal RemainingShiftHours,
+    string Reason);
 
 public class WarehouseService(WarehouseDbContext db)
 {
@@ -50,22 +70,31 @@ public class WarehouseService(WarehouseDbContext db)
             var qualifiedShifts = scheduled.Where(x => skills.Contains(x.EmployeeId)).ToList();
             var presentShifts = qualifiedShifts.Where(x =>
                 x.Status is "Present" or "Working" or "OnBreak").ToList();
+            var capacityShifts = qualifiedShifts.Where(x =>
+                x.Status is "Present" or "Working" or "OnBreak" ||
+                x.Status == "Scheduled" && GetShiftStartTime(x) > now).ToList();
 
             if (workload == null)
             {
                 result.Add(new DepartmentStatus(department, null, 0, department.MinimumStaffing,
                     0, presentShifts.Count, 0, 0, "No workload", "No deadline",
-                    Array.Empty<string>(), 0, null, presentShifts.Count, qualifiedShifts.Count));
+                    Array.Empty<string>(), 0, null, presentShifts.Count, qualifiedShifts.Count,
+                    capacityShifts.Count));
                 continue;
             }
 
-            var rates = await db.EmployeeProductivities
-                .Where(x => x.DepartmentId == department.Id && scheduledIds.Contains(x.EmployeeId))
-                .ToDictionaryAsync(x => x.EmployeeId, x => x.AverageColliPerHour, ct);
-            var capacities = presentShifts.Select(x => new EmployeeCapacity(
+            var rateRows = await db.EmployeeProductivities
+                .Where(x => x.DepartmentId == department.Id && scheduledIds.Contains(x.EmployeeId) &&
+                            x.EffectiveFrom <= targetDate.AddDays(1))
+                .OrderByDescending(x => x.EffectiveFrom)
+                .ToListAsync(ct);
+            var rates = rateRows.GroupBy(x => x.EmployeeId)
+                .ToDictionary(x => x.Key, x => x.First().AverageColliPerHour);
+            var capacities = capacityShifts.Select(x => new EmployeeCapacity(
                     $"{x.Employee?.FirstName} {x.Employee?.LastName}",
                     rates.GetValueOrDefault(x.EmployeeId, 100m),
-                    GetRemainingProductiveHours(x, now)))
+                    GetRemainingProductiveHours(x, now),
+                    (decimal)Math.Max(0, (GetShiftStartTime(x) - now).TotalHours)))
                 .Where(x => x.RemainingProductiveHours > 0)
                 .ToList();
             var remaining = Math.Max(0, workload.OriginalColli + workload.AdditionalColli - workload.CompletedColli);
@@ -75,18 +104,27 @@ public class WarehouseService(WarehouseDbContext db)
             var total = Math.Max(1, workload.OriginalColli + workload.AdditionalColli);
             var progress = (decimal)Math.Min(100, workload.CompletedColli * 100.0 / total);
             var deadlineLabel = workload.Deadline.ToString("HH:mm");
+            var minimumStaffingShortage = remaining == 0 ? 0 : Math.Max(0, department.MinimumStaffing - capacityShifts.Count);
+            var requiredEmployees = remaining == 0
+                ? 0
+                : Math.Max(forecast.RequiredEmployees, department.MinimumStaffing);
             var status = remaining == 0 ? "Complete"
-                : !forecast.CanMeetDeadline || forecast.ExtraEmployeeHours > 0 ? "Shortage"
+                : !forecast.CanMeetDeadline || forecast.ExtraEmployeeHours > 0 || minimumStaffingShortage > 0 ? "Shortage"
                 : "On track";
             var warnings = forecast.Warnings.ToList();
-            if (qualifiedShifts.Count > presentShifts.Count)
+            if (targetDate <= DateTime.Today && qualifiedShifts.Count > presentShifts.Count)
                 warnings.Add($"{qualifiedShifts.Count - presentShifts.Count} scheduled employee(s) have not been marked present.");
+            if (minimumStaffingShortage > 0)
+                warnings.Add($"Department minimum staffing is short by {minimumStaffingShortage} employee(s).");
+            if (targetDate > DateTime.Today && capacityShifts.Count > 0)
+                warnings.Add("Forecast uses scheduled staffing; actual attendance will replace this assumption on the work date.");
 
             result.Add(new DepartmentStatus(department, workload, remaining,
-                forecast.RequiredEmployees, presentShifts.Count, presentShifts.Count,
+                requiredEmployees, presentShifts.Count, presentShifts.Count,
                 decimal.Round(progress, 1), forecast.ProjectedCompletionHours,
                 status, deadlineLabel, warnings, forecast.ExtraEmployeeHours,
-                forecast.ProjectedCompletionAt, presentShifts.Count, qualifiedShifts.Count));
+                forecast.ProjectedCompletionAt, presentShifts.Count, qualifiedShifts.Count,
+                capacityShifts.Count));
         }
 
         return result;
@@ -196,6 +234,153 @@ public class WarehouseService(WarehouseDbContext db)
             EntityType = "Workload",
             EntityId = workloadId.ToString(),
             NewValues = $"{{\"additionalColli\":{additionalColli}}}"
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<Guid> CreateEmployeeAsync(EmployeeEdit input, decimal productivity, CancellationToken ct = default)
+    {
+        ValidateEmployee(input);
+        if (productivity <= 0) throw new InvalidOperationException("Productivity must be greater than zero.");
+        if (!await db.Departments.AnyAsync(x => x.Id == input.DefaultDepartmentId && x.IsActive, ct))
+            throw new InvalidOperationException("An active default department is required.");
+        var employeeNumber = input.EmployeeNumber.Trim();
+        var email = input.Email.Trim();
+        if (await db.Employees.AnyAsync(x => x.EmployeeNumber == employeeNumber || x.Email == email, ct))
+            throw new InvalidOperationException("Employee number and email must be unique.");
+
+        var employee = new Employee
+        {
+            EmployeeNumber = employeeNumber,
+            FirstName = input.FirstName.Trim(),
+            LastName = input.LastName.Trim(),
+            Email = email,
+            Phone = input.Phone?.Trim(),
+            DefaultDepartmentId = input.DefaultDepartmentId
+        };
+        db.Employees.Add(employee);
+        db.EmployeeSkills.Add(new EmployeeSkill
+        {
+            Employee = employee,
+            DepartmentId = input.DefaultDepartmentId,
+            QualificationLevel = 1,
+            IsApproved = true
+        });
+        db.EmployeeProductivities.Add(new EmployeeProductivity
+        {
+            Employee = employee,
+            DepartmentId = input.DefaultDepartmentId,
+            AverageColliPerHour = productivity,
+            EffectiveFrom = DateTime.UtcNow
+        });
+        db.AuditLogs.Add(new AuditLog
+        {
+            Action = "Employee.Created",
+            EntityType = "Employee",
+            EntityId = employee.Id.ToString(),
+            NewValues = $"{{\"employeeNumber\":\"{employeeNumber}\",\"email\":\"{email}\"}}"
+        });
+        await db.SaveChangesAsync(ct);
+        return employee.Id;
+    }
+
+    public async Task UpdateEmployeeAsync(Guid employeeId, EmployeeEdit input, CancellationToken ct = default)
+    {
+        ValidateEmployee(input);
+        var employee = await db.Employees.FirstOrDefaultAsync(x => x.Id == employeeId, ct)
+            ?? throw new InvalidOperationException("Employee not found.");
+        var number = input.EmployeeNumber.Trim();
+        var email = input.Email.Trim();
+        if (await db.Employees.AnyAsync(x => x.Id != employeeId && (x.EmployeeNumber == number || x.Email == email), ct))
+            throw new InvalidOperationException("Employee number and email must be unique.");
+        if (!await db.Departments.AnyAsync(x => x.Id == input.DefaultDepartmentId && x.IsActive, ct))
+            throw new InvalidOperationException("An active default department is required.");
+
+        employee.EmployeeNumber = number;
+        employee.FirstName = input.FirstName.Trim();
+        employee.LastName = input.LastName.Trim();
+        employee.Email = email;
+        employee.Phone = input.Phone?.Trim();
+        employee.DefaultDepartmentId = input.DefaultDepartmentId;
+        await EnsureDefaultQualificationAsync(employeeId, input.DefaultDepartmentId, ct);
+        db.AuditLogs.Add(new AuditLog
+        {
+            Action = "Employee.Updated",
+            EntityType = "Employee",
+            EntityId = employeeId.ToString(),
+            NewValues = $"{{\"employeeNumber\":\"{number}\",\"email\":\"{email}\"}}"
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task DeactivateEmployeeAsync(Guid employeeId, CancellationToken ct = default)
+    {
+        var employee = await db.Employees.FirstOrDefaultAsync(x => x.Id == employeeId, ct)
+            ?? throw new InvalidOperationException("Employee not found.");
+        if (await db.EmployeeAssignments.AnyAsync(x => x.EmployeeId == employeeId && x.Status != "Ended", ct))
+            throw new InvalidOperationException("End the employee's active assignment before deactivation.");
+        employee.IsActive = false;
+        employee.Status = EmployeeStatus.FinishedShift;
+        db.AuditLogs.Add(new AuditLog
+        {
+            Action = "Employee.Deactivated",
+            EntityType = "Employee",
+            EntityId = employeeId.ToString()
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task SetQualificationAsync(Guid employeeId, Guid departmentId, int level, bool approved,
+        CancellationToken ct = default)
+    {
+        if (level is < 1 or > 5) throw new InvalidOperationException("Qualification level must be between 1 and 5.");
+        var skill = await db.EmployeeSkills.FirstOrDefaultAsync(
+            x => x.EmployeeId == employeeId && x.DepartmentId == departmentId, ct);
+        if (skill == null)
+            db.EmployeeSkills.Add(new EmployeeSkill
+            {
+                EmployeeId = employeeId,
+                DepartmentId = departmentId,
+                QualificationLevel = level,
+                IsApproved = approved
+            });
+        else
+        {
+            skill.QualificationLevel = level;
+            skill.IsApproved = approved;
+        }
+        db.AuditLogs.Add(new AuditLog
+        {
+            Action = "EmployeeSkill.Saved",
+            EntityType = "Employee",
+            EntityId = employeeId.ToString(),
+            NewValues = $"{{\"departmentId\":\"{departmentId}\",\"level\":{level},\"approved\":{approved.ToString().ToLowerInvariant()}}}"
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task AddProductivityRecordAsync(Guid employeeId, Guid departmentId, decimal colliPerHour,
+        string measurementPeriod, CancellationToken ct = default)
+    {
+        if (colliPerHour <= 0) throw new InvalidOperationException("Productivity must be greater than zero.");
+        if (!await db.EmployeeSkills.AnyAsync(x =>
+                x.EmployeeId == employeeId && x.DepartmentId == departmentId && x.IsApproved, ct))
+            throw new InvalidOperationException("Approve the employee's department qualification first.");
+        db.EmployeeProductivities.Add(new EmployeeProductivity
+        {
+            EmployeeId = employeeId,
+            DepartmentId = departmentId,
+            AverageColliPerHour = colliPerHour,
+            MeasurementPeriod = string.IsNullOrWhiteSpace(measurementPeriod) ? "Manager entered" : measurementPeriod.Trim(),
+            EffectiveFrom = DateTime.UtcNow,
+            UpdatedAt = DateTime.UtcNow
+        });
+        db.AuditLogs.Add(new AuditLog
+        {
+            Action = "EmployeeProductivity.Recorded",
+            EntityType = "Employee",
+            EntityId = employeeId.ToString(),
+            NewValues = $"{{\"departmentId\":\"{departmentId}\",\"colliPerHour\":{colliPerHour}}}"
         });
         await db.SaveChangesAsync(ct);
     }
@@ -355,19 +540,97 @@ public class WarehouseService(WarehouseDbContext db)
         await db.TransferRequests.Include(x => x.Employee).Include(x => x.SourceDepartment).Include(x => x.TargetDepartment)
             .Where(x => x.Status == TransferStatus.Pending).OrderByDescending(x => x.RequestedAt).ToListAsync(ct);
 
-    public async Task RequestTransferAsync(Guid employeeId, Guid targetDepartmentId, string reason, CancellationToken ct = default)
+    public async Task<IReadOnlyCollection<TransferCandidate>> GetTransferRecommendationsAsync(
+        DateTime? workDate = null, CancellationToken ct = default)
     {
-        var employee = await db.Employees.Include(x => x.DefaultDepartment).FirstAsync(x => x.Id == employeeId, ct);
+        var date = workDate?.Date ?? DateTime.Today;
+        var status = (await GetDepartmentStatusesAsync(date, ct)).ToDictionary(x => x.Department.Id);
+        var departments = await db.Departments.Where(x => x.IsActive).ToDictionaryAsync(x => x.Id, ct);
+        var dayShifts = await db.EmployeeShifts.Include(x => x.Employee).Include(x => x.Shift)
+            .Where(x => x.WorkDate.Date == date && x.Employee!.IsActive &&
+                        (x.Status is "Present" or "Working"))
+            .ToListAsync(ct);
+        var pendingIds = await db.TransferRequests.Where(x => x.Status == TransferStatus.Pending)
+            .Select(x => x.EmployeeId).ToListAsync(ct);
+        var qualifications = await db.EmployeeSkills.Where(x => x.IsApproved)
+            .ToListAsync(ct);
+        var productivity = await db.EmployeeProductivities
+            .Where(x => x.EffectiveFrom <= date.AddDays(1))
+            .OrderByDescending(x => x.EffectiveFrom)
+            .ToListAsync(ct);
+        var latestRates = productivity.GroupBy(x => new { x.EmployeeId, x.DepartmentId })
+            .ToDictionary(x => (x.Key.EmployeeId, x.Key.DepartmentId), x => x.First().AverageColliPerHour);
+        var recommendations = new List<TransferCandidate>();
+        var selectedEmployees = new HashSet<Guid>(pendingIds);
+        var now = DateTime.SpecifyKind(DateTime.Now, DateTimeKind.Unspecified);
+
+        foreach (var target in status.Values.OrderByDescending(x => x.RequiredEmployees - x.CapacityEmployees))
+        {
+            var needed = target.Workload == null
+                ? 0
+                : Math.Max(0, target.RequiredEmployees - target.CapacityEmployees);
+            while (needed > 0)
+            {
+                var candidate = dayShifts
+                    .Where(x => x.DepartmentId != target.Department.Id && !selectedEmployees.Contains(x.EmployeeId))
+                    .Where(x => status.TryGetValue(x.DepartmentId, out var source) &&
+                                source.CapacityEmployees - 1 >= Math.Max(source.RequiredEmployees, source.Department.MinimumStaffing))
+                    .Where(x => qualifications.Any(q => q.EmployeeId == x.EmployeeId && q.DepartmentId == target.Department.Id))
+                    .Select(x => new
+                    {
+                        Shift = x,
+                        Source = status[x.DepartmentId],
+                        Productivity = latestRates.GetValueOrDefault((x.EmployeeId, target.Department.Id), 100m),
+                        RemainingHours = GetRemainingProductiveHours(x, now)
+                    })
+                    .Where(x => x.RemainingHours > 0)
+                    .OrderByDescending(x => x.Productivity)
+                    .ThenBy(x => x.Source.Department.Name)
+                    .FirstOrDefault();
+
+                if (candidate == null) break;
+                var employee = candidate.Shift.Employee!;
+                recommendations.Add(new TransferCandidate(
+                    employee.Id,
+                    $"{employee.FirstName} {employee.LastName}",
+                    candidate.Source.Department.Id,
+                    candidate.Source.Department.Name,
+                    target.Department.Id,
+                    target.Department.Name,
+                    candidate.Productivity,
+                    decimal.Round(candidate.RemainingHours, 1),
+                    $"Qualified for {target.Department.Name}; source department remains above its forecast requirement and minimum staffing."));
+                selectedEmployees.Add(employee.Id);
+                needed--;
+            }
+        }
+
+        return recommendations;
+    }
+
+    public async Task RequestTransferAsync(Guid employeeId, Guid targetDepartmentId, string reason,
+        Guid? requestedBy = null, CancellationToken ct = default)
+    {
+        var employee = await db.Employees.FirstOrDefaultAsync(x => x.Id == employeeId && x.IsActive, ct)
+            ?? throw new InvalidOperationException("Active employee not found.");
+        if (employee.DefaultDepartmentId == targetDepartmentId)
+            throw new InvalidOperationException("Employee is already in the target department.");
         var qualified = await db.EmployeeSkills.AnyAsync(x =>
             x.EmployeeId == employeeId && x.DepartmentId == targetDepartmentId && x.IsApproved, ct);
         if (!qualified) throw new InvalidOperationException("The employee is not qualified for the target department.");
+        if (await db.TransferRequests.AnyAsync(x => x.EmployeeId == employeeId && x.Status == TransferStatus.Pending, ct))
+            throw new InvalidOperationException("This employee already has a pending transfer request.");
+        var shift = await db.EmployeeShifts.FirstOrDefaultAsync(x =>
+            x.EmployeeId == employeeId && x.WorkDate.Date == DateTime.Today, ct);
+        var sourceDepartmentId = shift?.DepartmentId ?? employee.DefaultDepartmentId;
 
         db.TransferRequests.Add(new TransferRequest
         {
             EmployeeId = employeeId,
-            SourceDepartmentId = employee.DefaultDepartmentId,
+            SourceDepartmentId = sourceDepartmentId,
             TargetDepartmentId = targetDepartmentId,
-            Reason = reason
+            Reason = reason,
+            RequestedBy = requestedBy
         });
         db.AuditLogs.Add(new AuditLog
         {
@@ -379,20 +642,41 @@ public class WarehouseService(WarehouseDbContext db)
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task DecideTransferAsync(Guid transferId, bool approve, string? reason, CancellationToken ct = default)
+    public async Task DecideTransferAsync(Guid transferId, bool approve, string? reason,
+        Guid? approvedBy = null, CancellationToken ct = default)
     {
-        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        await using var transaction = db.Database.IsRelational()
+            ? await db.Database.BeginTransactionAsync(ct)
+            : null;
         var transfer = await db.TransferRequests.FirstOrDefaultAsync(x => x.Id == transferId, ct)
             ?? throw new InvalidOperationException("Transfer request not found.");
+        if (transfer.Status != TransferStatus.Pending)
+            throw new InvalidOperationException("This transfer request has already been decided.");
         var employee = await db.Employees.FirstAsync(x => x.Id == transfer.EmployeeId, ct);
         transfer.Status = approve ? TransferStatus.Approved : TransferStatus.Rejected;
         transfer.ApprovedAt = DateTime.UtcNow;
         transfer.RejectionReason = reason;
         if (approve)
         {
+            if (!employee.IsActive || employee.Status is EmployeeStatus.Absent or EmployeeStatus.Sick or EmployeeStatus.OnLeave or EmployeeStatus.FinishedShift)
+                throw new InvalidOperationException("Unavailable employees cannot be transferred.");
+            if (!await db.EmployeeSkills.AnyAsync(x =>
+                    x.EmployeeId == employee.Id && x.DepartmentId == transfer.TargetDepartmentId && x.IsApproved, ct))
+                throw new InvalidOperationException("Employee qualification is no longer approved.");
+
             employee.DefaultDepartmentId = transfer.TargetDepartmentId;
-            employee.Status = EmployeeStatus.Available;
+            var date = DateTime.Today;
+            var currentShift = await db.EmployeeShifts.FirstOrDefaultAsync(x =>
+                x.EmployeeId == employee.Id && x.WorkDate.Date == date &&
+                (x.Status == "Present" || x.Status == "Working" || x.Status == "OnBreak"), ct);
+            if (currentShift != null)
+                currentShift.DepartmentId = transfer.TargetDepartmentId;
+            var activeAssignments = await db.EmployeeAssignments.Where(x =>
+                x.EmployeeId == employee.Id && x.Status != "Ended").ToListAsync(ct);
+            foreach (var assignment in activeAssignments)
+                assignment.DepartmentId = transfer.TargetDepartmentId;
         }
+        transfer.ApprovedBy = approvedBy;
         db.AuditLogs.Add(new AuditLog
         {
             Action = approve ? "Transfer.Approved" : "Transfer.Rejected",
@@ -401,21 +685,63 @@ public class WarehouseService(WarehouseDbContext db)
             NewValues = reason
         });
         await db.SaveChangesAsync(ct);
-        await transaction.CommitAsync(ct);
+        if (transaction != null) await transaction.CommitAsync(ct);
     }
 
     private static decimal GetRemainingProductiveHours(EmployeeShift shift, DateTime now)
     {
-        if (shift.Shift == null || shift.Status is not ("Present" or "Working" or "OnBreak"))
+        if (shift.Shift == null || shift.Status is not ("Present" or "Working" or "OnBreak" or "Scheduled"))
             return 0;
 
-        var start = shift.WorkDate.Date + shift.Shift.StartTime.ToTimeSpan();
-        var end = shift.WorkDate.Date + shift.Shift.EndTime.ToTimeSpan();
-        if (shift.Shift.EndTime <= shift.Shift.StartTime) end = end.AddDays(1);
+        var start = GetShiftStartTime(shift);
+        var end = GetShiftEndTime(shift);
         if (shift.ActualStartTime.HasValue) start = shift.ActualStartTime.Value;
         if (shift.ActualEndTime.HasValue) end = shift.ActualEndTime.Value;
         var remainingMinutes = Math.Max(0, (end - (now > start ? now : start)).TotalMinutes);
         var remainingBreak = Math.Max(0, shift.Shift.BreakDurationMinutes - shift.BreakTakenMinutes);
         return (decimal)Math.Max(0, remainingMinutes - remainingBreak) / 60m;
+    }
+
+    private static DateTime GetShiftStartTime(EmployeeShift shift) =>
+        shift.WorkDate.Date + (shift.Shift?.StartTime ?? TimeOnly.MinValue).ToTimeSpan();
+
+    private static DateTime GetShiftEndTime(EmployeeShift shift)
+    {
+        var start = GetShiftStartTime(shift);
+        var end = shift.WorkDate.Date + (shift.Shift?.EndTime ?? TimeOnly.MinValue).ToTimeSpan();
+        return shift.Shift != null && shift.Shift.EndTime <= shift.Shift.StartTime
+            ? end.AddDays(1)
+            : end;
+    }
+
+    private static void ValidateEmployee(EmployeeEdit input)
+    {
+        if (string.IsNullOrWhiteSpace(input.EmployeeNumber) || input.EmployeeNumber.Length > 30)
+            throw new InvalidOperationException("Employee number is required and must be 30 characters or fewer.");
+        if (string.IsNullOrWhiteSpace(input.FirstName) || input.FirstName.Length > 100)
+            throw new InvalidOperationException("First name is required and must be 100 characters or fewer.");
+        if (string.IsNullOrWhiteSpace(input.LastName) || input.LastName.Length > 100)
+            throw new InvalidOperationException("Last name is required and must be 100 characters or fewer.");
+        if (string.IsNullOrWhiteSpace(input.Email) || input.Email.Length > 200 ||
+            !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(input.Email))
+            throw new InvalidOperationException("A valid email address is required.");
+        if (input.Phone?.Length > 30)
+            throw new InvalidOperationException("Phone number must be 30 characters or fewer.");
+    }
+
+    private async Task EnsureDefaultQualificationAsync(Guid employeeId, Guid departmentId, CancellationToken ct)
+    {
+        var qualification = await db.EmployeeSkills.FirstOrDefaultAsync(
+            x => x.EmployeeId == employeeId && x.DepartmentId == departmentId, ct);
+        if (qualification == null)
+            db.EmployeeSkills.Add(new EmployeeSkill
+            {
+                EmployeeId = employeeId,
+                DepartmentId = departmentId,
+                QualificationLevel = 1,
+                IsApproved = true
+            });
+        else
+            qualification.QualificationLevel = Math.Max(1, qualification.QualificationLevel);
     }
 }

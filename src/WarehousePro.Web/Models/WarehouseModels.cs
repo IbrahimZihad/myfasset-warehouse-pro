@@ -14,6 +14,7 @@ public class UserAccount
     [MaxLength(200)] public string Email { get; set; } = "";
     [MaxLength(256)] public string PasswordHash { get; set; } = "";
     public UserRole Role { get; set; }
+    public Guid? DepartmentId { get; set; }
     public bool IsActive { get; set; } = true;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 }
@@ -64,6 +65,7 @@ public class EmployeeProductivity
     public Department? Department { get; set; }
     public decimal AverageColliPerHour { get; set; } = 100;
     [MaxLength(30)] public string MeasurementPeriod { get; set; } = "Rolling";
+    public DateTime EffectiveFrom { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 }
 
@@ -147,6 +149,7 @@ public class TransferRequest
     public Department? SourceDepartment { get; set; }
     public Guid TargetDepartmentId { get; set; }
     public Department? TargetDepartment { get; set; }
+    public Guid? RequestedBy { get; set; }
     public Guid? ApprovedBy { get; set; }
     public TransferStatus Status { get; set; } = TransferStatus.Pending;
     [MaxLength(500)] public string? Reason { get; set; }

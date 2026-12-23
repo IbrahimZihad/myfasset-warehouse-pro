@@ -1,20 +1,59 @@
 @page "/employees"
 @attribute [Authorize(Roles = "SuperAdmin,WarehouseManager,DepartmentManager")]
+@rendermode InteractiveServer
 @inject WarehouseDbContext Db
+@inject WarehouseService Warehouse
 
 <PageTitle>Employees</PageTitle>
 <div class="page-heading"><div><p class="eyebrow">WORKFORCE</p><h1>Employees</h1></div></div>
 
-@if (employees == null)
-{
-  <p class="muted">Loading employees...</p>
-}
-else
-{
-  <div class="table-card">
-    <table>
-      <thead><tr><th>Employee</th><th>Number</th><th>Department</th><th>Status</th><th>Qualification</th></tr></thead>
-      <tbody>
+<div class="planning-grid">
+  <section class="form-card">
+    <h2>@(editingId.HasValue ? "Edit employee" : "Add employee")</h2>
+    <div class="form-grid">
+      <label>Employee number<input @bind="employeeForm.EmployeeNumber" maxlength="30" /></label>
+      <label>Department<select @bind="employeeForm.DefaultDepartmentId">
+        @foreach (var department in departments) { <option value="@department.Id">@department.Name</option> }
+      </select></label>
+      <label>First name<input @bind="employeeForm.FirstName" maxlength="100" /></label>
+      <label>Last name<input @bind="employeeForm.LastName" maxlength="100" /></label>
+      <label>Email<input type="email" @bind="employeeForm.Email" maxlength="200" /></label>
+      <label>Phone<input @bind="employeeForm.Phone" maxlength="30" /></label>
+      @if (!editingId.HasValue) { <label>Initial productivity (colli/hour)<input type="number" min="1" step="0.1" @bind="initialProductivity" /></label> }
+    </div>
+    <button class="primary-button" @onclick="SaveEmployee">@(editingId.HasValue ? "Save changes" : "Add employee")</button>
+    @if (editingId.HasValue) { <button class="secondary-button" @onclick="CancelEdit">Cancel</button> }
+    @if (!string.IsNullOrWhiteSpace(message)) { <p class="form-message @messageClass">@message</p> }
+  </section>
+
+  <section class="form-card">
+    <h2>Department qualification</h2>
+    <p>Only approved qualifications can be scheduled or used as transfer candidates.</p>
+    <label>Employee<select @bind="skillEmployeeId">@foreach (var employee in employees) { <option value="@employee.Id">@employee.FirstName @employee.LastName</option> }</select></label>
+    <label>Department<select @bind="skillDepartmentId">@foreach (var department in departments) { <option value="@department.Id">@department.Name</option> }</select></label>
+    <div class="form-grid">
+      <label>Level (1–5)<input type="number" min="1" max="5" @bind="skillLevel" /></label>
+      <label class="checkbox-field"><input type="checkbox" @bind="skillApproved" /> Approved</label>
+    </div>
+    <button class="secondary-button" @onclick="SaveQualification">Save qualification</button>
+    <hr />
+    <h2>Record productivity</h2>
+    <p>Each entry is retained as a historical measurement; new rates do not overwrite prior values.</p>
+    <label>Employee<select @bind="productivityEmployeeId">@foreach (var employee in employees) { <option value="@employee.Id">@employee.FirstName @employee.LastName</option> }</select></label>
+    <label>Department<select @bind="productivityDepartmentId">@foreach (var department in departments) { <option value="@department.Id">@department.Name</option> }</select></label>
+    <div class="form-grid">
+      <label>Colli/hour<input type="number" min="1" step="0.1" @bind="productivityRate" /></label>
+      <label>Measurement period<input @bind="measurementPeriod" maxlength="30" /></label>
+    </div>
+    <button class="secondary-button" @onclick="SaveProductivity">Add productivity record</button>
+  </section>
+</div>
+
+<section class="section-heading"><div><h2>Active employees</h2><p>Search/filter and employee history pages are not yet included.</p></div></section>
+<div class="table-card">
+  <table>
+    <thead><tr><th>Employee</th><th>Number</th><th>Department</th><th>Status</th><th>Qualifications</th><th>Actions</th></tr></thead>
+    <tbody>
       @foreach (var employee in employees)
       {
         <tr>
@@ -23,22 +62,134 @@ else
           <td>@employee.DefaultDepartment?.Name</td>
           <td><span class="status-pill">@employee.Status</span></td>
           <td>@(skills.GetValueOrDefault(employee.Id) ?? "None")</td>
+          <td>
+            <button class="secondary-button" @onclick="() => BeginEdit(employee)">Edit</button>
+            <button class="secondary-button" @onclick="() => Deactivate(employee.Id)">Deactivate</button>
+          </td>
         </tr>
       }
-      </tbody>
-    </table>
-  </div>
-}
+    </tbody>
+  </table>
+</div>
 
 @code {
-  private List<Employee>? employees;
+  private sealed class EmployeeForm
+  {
+    public string EmployeeNumber { get; set; } = "";
+    public string FirstName { get; set; } = "";
+    public string LastName { get; set; } = "";
+    public string Email { get; set; } = "";
+    public string? Phone { get; set; }
+    public Guid DefaultDepartmentId { get; set; }
+  }
+
+  private List<Employee> employees = new();
+  private List<Department> departments = new();
   private Dictionary<Guid,string> skills = new();
+  private EmployeeForm employeeForm = new();
+  private Guid? editingId;
+  private Guid skillEmployeeId, skillDepartmentId, productivityEmployeeId, productivityDepartmentId;
+  private int skillLevel = 1;
+  private bool skillApproved = true;
+  private decimal initialProductivity = 100, productivityRate = 100;
+  private string measurementPeriod = "Manager entered";
+  private string message = "", messageClass = "";
+
   protected override async Task OnInitializedAsync()
   {
-    employees = await Db.Employees.Include(x => x.DefaultDepartment).Where(x => x.IsActive).OrderBy(x => x.LastName).ToListAsync();
-    var rows = await Db.EmployeeSkills.Include(x => x.Department).ToListAsync();
-    skills = rows.GroupBy(x => x.EmployeeId).ToDictionary(
-      g => g.Key,
-      g => string.Join(", ", g.Where(x => x.Department != null).Select(x => x.Department!.Name)));
+    departments = await Db.Departments.Where(x => x.IsActive).OrderBy(x => x.Name).ToListAsync();
+    await Reload();
+    if (departments.Count > 0)
+    {
+      skillDepartmentId = productivityDepartmentId = departments[0].Id;
+      employeeForm.DefaultDepartmentId = departments[0].Id;
+    }
+    if (employees.Count > 0) skillEmployeeId = productivityEmployeeId = employees[0].Id;
+  }
+
+  private async Task Reload()
+  {
+    employees = await Db.Employees.Include(x => x.DefaultDepartment)
+      .Where(x => x.IsActive).OrderBy(x => x.LastName).ToListAsync();
+    var qualifications = await Db.EmployeeSkills.Include(x => x.Department).ToListAsync();
+    skills = qualifications.GroupBy(x => x.EmployeeId).ToDictionary(
+      group => group.Key,
+      group => string.Join(", ", group.Where(x => x.IsApproved && x.Department != null)
+        .Select(x => x.Department!.Name).Distinct()));
+  }
+
+  private async Task SaveEmployee()
+  {
+    try
+    {
+      var input = new EmployeeEdit(employeeForm.EmployeeNumber, employeeForm.FirstName, employeeForm.LastName,
+        employeeForm.Email, employeeForm.Phone, employeeForm.DefaultDepartmentId);
+      if (editingId.HasValue)
+        await Warehouse.UpdateEmployeeAsync(editingId.Value, input);
+      else
+        await Warehouse.CreateEmployeeAsync(input, initialProductivity);
+      message = editingId.HasValue ? "Employee updated." : "Employee added.";
+      messageClass = "success-text";
+      editingId = null;
+      employeeForm = new EmployeeForm { DefaultDepartmentId = departments.FirstOrDefault()?.Id ?? Guid.Empty };
+      await Reload();
+    }
+    catch (Exception ex) { message = ex.Message; messageClass = "error-text"; }
+  }
+
+  private void BeginEdit(Employee employee)
+  {
+    editingId = employee.Id;
+    employeeForm = new EmployeeForm
+    {
+      EmployeeNumber = employee.EmployeeNumber,
+      FirstName = employee.FirstName,
+      LastName = employee.LastName,
+      Email = employee.Email,
+      Phone = employee.Phone,
+      DefaultDepartmentId = employee.DefaultDepartmentId
+    };
+  }
+
+  private void CancelEdit()
+  {
+    editingId = null;
+    employeeForm = new EmployeeForm { DefaultDepartmentId = departments.FirstOrDefault()?.Id ?? Guid.Empty };
+  }
+
+  private async Task Deactivate(Guid employeeId)
+  {
+    try
+    {
+      await Warehouse.DeactivateEmployeeAsync(employeeId);
+      message = "Employee deactivated.";
+      messageClass = "success-text";
+      await Reload();
+    }
+    catch (Exception ex) { message = ex.Message; messageClass = "error-text"; }
+  }
+
+  private async Task SaveQualification()
+  {
+    try
+    {
+      await Warehouse.SetQualificationAsync(skillEmployeeId, skillDepartmentId, skillLevel, skillApproved);
+      message = "Qualification saved.";
+      messageClass = "success-text";
+      await Reload();
+    }
+    catch (Exception ex) { message = ex.Message; messageClass = "error-text"; }
+  }
+
+  private async Task SaveProductivity()
+  {
+    try
+    {
+      await Warehouse.AddProductivityRecordAsync(productivityEmployeeId, productivityDepartmentId, productivityRate, measurementPeriod);
+      message = "Productivity record added.";
+      messageClass = "success-text";
+      await Reload();
+    }
+    catch (Exception ex) { message = ex.Message; messageClass = "error-text"; }
   }
 }

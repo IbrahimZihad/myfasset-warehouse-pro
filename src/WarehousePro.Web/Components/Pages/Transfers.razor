@@ -1,11 +1,41 @@
 @page "/transfers"
 @attribute [Authorize(Roles = "SuperAdmin,WarehouseManager,DepartmentManager")]
 @inject WarehouseService Warehouse
+@inject AuthenticationStateProvider AuthenticationState
 
 <PageTitle>Transfer approvals</PageTitle>
 <div class="page-heading"><div><p class="eyebrow">WORKFORCE PLANNING</p><h1>Transfer approvals</h1></div></div>
 
+<section class="section-heading"><div><h2>Transfer recommendations</h2><p>Suggestions keep the source department above its staffing requirement and only use employees qualified for the target.</p></div></section>
 <div class="table-card">
+  @if (recommendations.Count == 0)
+  {
+    <div class="empty-state"><strong>No safe transfer recommendations</strong><p>Shortages may need additional staffing or updated attendance and qualifications.</p></div>
+  }
+  else
+  {
+    <table>
+      <thead><tr><th>Employee</th><th>Proposed move</th><th>Productivity</th><th>Remaining shift</th><th>Reason</th><th>Request</th></tr></thead>
+      <tbody>
+      @foreach (var candidate in recommendations)
+      {
+        <tr>
+          <td><strong>@candidate.EmployeeName</strong></td>
+          <td>@candidate.SourceDepartment → @candidate.TargetDepartment</td>
+          <td>@candidate.Productivity.ToString("0.#") colli/h</td>
+          <td>@candidate.RemainingShiftHours.ToString("0.#") h</td>
+          <td>@candidate.Reason</td>
+          <td><button class="primary-button" @onclick="() => Request(candidate)">Request</button></td>
+        </tr>
+      }
+      </tbody>
+    </table>
+  }
+</div>
+@if (!string.IsNullOrWhiteSpace(message)) { <p class="form-message @messageClass">@message</p> }
+
+<div class="table-card">
+  <section class="section-heading transfer-title"><div><h2>Pending manager decisions</h2><p>Employees move only after approval.</p></div></section>
   @if (transfers.Count == 0)
   {
     <div class="empty-state"><strong>No pending transfers</strong><p>Recommendations appear here for manager approval.</p></div>
@@ -31,10 +61,38 @@
 
 @code {
   private IReadOnlyCollection<TransferRequest> transfers = Array.Empty<TransferRequest>();
-  protected override async Task OnInitializedAsync() => transfers = await Warehouse.GetPendingTransfersAsync();
+  private IReadOnlyCollection<TransferCandidate> recommendations = Array.Empty<TransferCandidate>();
+  private string message = "", messageClass = "";
+
+  protected override async Task OnInitializedAsync() => await Reload();
+
+  private async Task Reload()
+  {
+    transfers = await Warehouse.GetPendingTransfersAsync();
+    recommendations = await Warehouse.GetTransferRecommendationsAsync();
+  }
+
+  private async Task Request(TransferCandidate candidate)
+  {
+    try
+    {
+      var state = await AuthenticationState.GetAuthenticationStateAsync();
+      var userId = Guid.TryParse(state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id)
+        ? id : (Guid?)null;
+      await Warehouse.RequestTransferAsync(candidate.EmployeeId, candidate.TargetDepartmentId, candidate.Reason, userId);
+      message = $"Transfer request for {candidate.EmployeeName} submitted for approval.";
+      messageClass = "success-text";
+      await Reload();
+    }
+    catch (Exception ex) { message = ex.Message; messageClass = "error-text"; }
+  }
+
   private async Task Decide(Guid id, bool approve)
   {
-    await Warehouse.DecideTransferAsync(id, approve, approve ? null : "Rejected by manager");
-    transfers = await Warehouse.GetPendingTransfersAsync();
+    var state = await AuthenticationState.GetAuthenticationStateAsync();
+    var userId = Guid.TryParse(state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var managerId)
+      ? managerId : (Guid?)null;
+    await Warehouse.DecideTransferAsync(id, approve, approve ? null : "Rejected by manager", userId);
+    await Reload();
   }
 }
