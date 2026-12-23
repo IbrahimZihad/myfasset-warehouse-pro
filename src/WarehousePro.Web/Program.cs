@@ -122,7 +122,7 @@ static async Task SeedAsync(WarehouseDbContext db)
             Shift=shift,
             WorkDate=DateTime.Today,
             Status="Present",
-            ActualStartTime=DateTime.Now.AddHours(-2),
+            ActualStartTime=DateTime.SpecifyKind(DateTime.Now.AddHours(-2), DateTimeKind.Unspecified),
             BreakTakenMinutes=0
         });
     }

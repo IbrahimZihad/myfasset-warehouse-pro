@@ -31,6 +31,11 @@ public class WarehouseDbContext(DbContextOptions<WarehouseDbContext> options) : 
 
         modelBuilder.Entity<Workload>().Property(x => x.Revision).IsConcurrencyToken();
         modelBuilder.Entity<EmployeeShift>().HasIndex(x => new { x.EmployeeId, x.WorkDate }).IsUnique();
+        modelBuilder.Entity<Workload>().Property(x => x.WorkDate).HasColumnType("timestamp without time zone");
+        modelBuilder.Entity<Workload>().Property(x => x.Deadline).HasColumnType("timestamp without time zone");
+        modelBuilder.Entity<EmployeeShift>().Property(x => x.WorkDate).HasColumnType("timestamp without time zone");
+        modelBuilder.Entity<EmployeeShift>().Property(x => x.ActualStartTime).HasColumnType("timestamp without time zone");
+        modelBuilder.Entity<EmployeeShift>().Property(x => x.ActualEndTime).HasColumnType("timestamp without time zone");
 
         modelBuilder.Entity<Department>().Property(x => x.Name).IsRequired();
         modelBuilder.Entity<Employee>().Property(x => x.EmployeeNumber).IsRequired();

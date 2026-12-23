@@ -50,4 +50,37 @@ public class WorkloadCalculatorTests
 
         Assert.Contains(result.Warnings, warning => warning.Contains("100 colli/hour"));
     }
+
+    [Fact]
+    public void ForecastReportsAdditionalEmployeeHoursWhenShiftCapacityIsInsufficient()
+    {
+        var now = new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Unspecified);
+        var staff = new[] { new EmployeeCapacity("A", 100m, 4m) };
+
+        var result = WorkloadCalculator.Forecast(1000, staff, 100m, 7.5m, now.AddHours(8), now);
+
+        Assert.Equal(400m, result.ScheduledCapacityColli);
+        Assert.Equal(6m, result.ExtraEmployeeHours);
+        Assert.False(result.CanFinishWithinShift);
+        Assert.Equal(now.AddHours(10), result.ProjectedCompletionAt);
+    }
+
+    [Fact]
+    public void ForecastShowsSufficientStaffingWhenScheduledCapacityCoversWork()
+    {
+        var now = new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Unspecified);
+        var staff = new[]
+        {
+            new EmployeeCapacity("A", 100m, 5m),
+            new EmployeeCapacity("B", 100m, 5m)
+        };
+
+        var result = WorkloadCalculator.Forecast(1000, staff, 100m, 7.5m, now.AddHours(6), now);
+
+        Assert.Equal(1000m, result.ScheduledCapacityColli);
+        Assert.Equal(0m, result.ExtraEmployeeHours);
+        Assert.True(result.CanFinishWithinShift);
+        Assert.True(result.CanMeetDeadline);
+        Assert.Equal(now.AddHours(5), result.ProjectedCompletionAt);
+    }
 }

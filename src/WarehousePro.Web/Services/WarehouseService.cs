@@ -29,7 +29,7 @@ public class WarehouseService(WarehouseDbContext db)
         var departments = await db.Departments.Where(x => x.IsActive).OrderBy(x => x.Name).ToListAsync(ct);
         var result = new List<DepartmentStatus>();
         var targetDate = workDate?.Date ?? DateTime.Today;
-        var now = DateTime.Now;
+        var now = DateTime.SpecifyKind(DateTime.Now, DateTimeKind.Unspecified);
 
         foreach (var department in departments)
         {
@@ -267,6 +267,8 @@ public class WarehouseService(WarehouseDbContext db)
         employeeShift.BreakTakenMinutes = breakTakenMinutes;
         if (employeeShift.Status == "Present" && employeeShift.ActualStartTime == null)
             employeeShift.ActualStartTime = now;
+        if (employeeShift.Status == "Present")
+            employeeShift.ActualEndTime = null;
         if (employeeShift.Status is "Absent" or "Sick" or "OnLeave" or "Finished")
             employeeShift.ActualEndTime = now;
         employeeShift.Employee!.Status = status;

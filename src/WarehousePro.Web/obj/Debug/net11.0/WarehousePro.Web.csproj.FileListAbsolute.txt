@@ -39,7 +39,6 @@ F:\Ibrahim\myfasset-warehouse-pro\src\WarehousePro.Web\obj\Debug\net11.0\scopedc
 F:\Ibrahim\myfasset-warehouse-pro\src\WarehousePro.Web\obj\Debug\net11.0\scopedcss\projectbundle\WarehousePro.Web.bundle.scp.css
 F:\Ibrahim\myfasset-warehouse-pro\src\WarehousePro.Web\obj\Debug\net11.0\compressed\ih0aa293hw-{0}-rjdcloqhyr-rjdcloqhyr.gz
 F:\Ibrahim\myfasset-warehouse-pro\src\WarehousePro.Web\obj\Debug\net11.0\compressed\lyql0vf3hv-{0}-v72nb4e235-v72nb4e235.gz
-F:\Ibrahim\myfasset-warehouse-pro\src\WarehousePro.Web\obj\Debug\net11.0\compressed\8cdyd97gdo-{0}-9p8mrjk3ig-9p8mrjk3ig.gz
 F:\Ibrahim\myfasset-warehouse-pro\src\WarehousePro.Web\obj\Debug\net11.0\compressed\t4q24brmqh-{0}-m63nr5e1wm-m63nr5e1wm.gz
 F:\Ibrahim\myfasset-warehouse-pro\src\WarehousePro.Web\obj\Debug\net11.0\compressed\zk41bwduiv-{0}-gaqwphjnqn-gaqwphjnqn.gz
 F:\Ibrahim\myfasset-warehouse-pro\src\WarehousePro.Web\obj\Debug\net11.0\compressed\njlf7loflx-{0}-ru2cxr19xd-ru2cxr19xd.gz
@@ -105,3 +104,4 @@ F:\Ibrahim\myfasset-warehouse-pro\src\WarehousePro.Web\obj\Debug\net11.0\refint\
 F:\Ibrahim\myfasset-warehouse-pro\src\WarehousePro.Web\obj\Debug\net11.0\WarehousePro.Web.pdb
 F:\Ibrahim\myfasset-warehouse-pro\src\WarehousePro.Web\obj\Debug\net11.0\WarehousePro.Web.genruntimeconfig.cache
 F:\Ibrahim\myfasset-warehouse-pro\src\WarehousePro.Web\obj\Debug\net11.0\ref\WarehousePro.Web.dll
+F:\Ibrahim\myfasset-warehouse-pro\src\WarehousePro.Web\obj\Debug\net11.0\compressed\8cdyd97gdo-{0}-oyc102ggll-oyc102ggll.gz

@@ -1,5 +1,5 @@
 @page "/operations"
-@attribute [Authorize]
+@attribute [Authorize(Roles = "SuperAdmin,WarehouseManager,DepartmentManager")]
 @rendermode InteractiveServer
 @inject WarehouseDbContext Db
 @inject WarehouseService Warehouse
@@ -71,7 +71,9 @@ else
 
   private async Task Reload()
   {
-    workloads = await Db.Workloads.Include(x => x.Department).OrderBy(x => x.Department!.Name).ToListAsync();
+    workloads = await Db.Workloads.Include(x => x.Department)
+      .Where(x => x.WorkDate.Date == DateTime.Today)
+      .OrderBy(x => x.Department!.Name).ToListAsync();
     forecasts = await Warehouse.GetDepartmentStatusesAsync();
     foreach (var workload in workloads)
       ProgressValues.TryAdd(workload.Id, 1);
