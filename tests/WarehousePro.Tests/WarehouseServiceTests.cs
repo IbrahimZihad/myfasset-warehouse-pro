@@ -92,6 +92,49 @@ public class WarehouseServiceTests
         Assert.Empty(await db.EmployeeShifts.ToListAsync());
     }
 
+    [Fact]
+    public async Task ApprovedTransferUpdatesEmployeeAndCurrentShiftDepartment()
+    {
+        await using var db = CreateContext();
+        var source = new Department { Name = "Source", Code = "SRC" };
+        var target = new Department { Name = "Target", Code = "TGT" };
+        var employee = new Employee
+        {
+            EmployeeNumber = "EMP-3",
+            FirstName = "Cy",
+            LastName = "Sund",
+            Email = "cy@example.test",
+            DefaultDepartment = source,
+            Status = EmployeeStatus.Working
+        };
+        var shift = new Shift
+        {
+            Name = "Day",
+            StartTime = new TimeOnly(6, 0),
+            EndTime = new TimeOnly(14, 0)
+        };
+        db.AddRange(source, target, employee, shift);
+        db.EmployeeSkills.Add(new EmployeeSkill { Employee = employee, Department = target, IsApproved = true });
+        db.EmployeeShifts.Add(new EmployeeShift
+        {
+            Employee = employee,
+            Department = source,
+            Shift = shift,
+            WorkDate = DateTime.Today,
+            Status = "Working"
+        });
+        await db.SaveChangesAsync();
+
+        var service = new WarehouseService(db);
+        await service.RequestTransferAsync(employee.Id, target.Id, "Cover workload");
+        var transfer = await db.TransferRequests.SingleAsync();
+        await service.DecideTransferAsync(transfer.Id, true, null);
+
+        Assert.Equal(TransferStatus.Approved, transfer.Status);
+        Assert.Equal(target.Id, employee.DefaultDepartmentId);
+        Assert.Equal(target.Id, (await db.EmployeeShifts.SingleAsync()).DepartmentId);
+    }
+
     private static WarehouseDbContext CreateContext()
     {
         var options = new DbContextOptionsBuilder<WarehouseDbContext>()
