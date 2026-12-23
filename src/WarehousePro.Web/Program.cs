@@ -37,8 +37,10 @@ app.UseAuthentication();
 app.UseAuthorization();
 app.MapStaticAssets();
 
-app.MapPost("/auth/login", async (HttpContext context, string email, string password, WarehouseDbContext db) =>
+app.MapPost("/auth/login", async (HttpContext context, WarehouseDbContext db) =>
 {
+    var email = context.Request.Form["email"].ToString();
+    var password = context.Request.Form["password"].ToString();
     var user = await db.Users.FirstOrDefaultAsync(x => x.Email == email && x.IsActive);
     if (user == null)
         return Results.Redirect("/login?error=Invalid credentials");
@@ -56,7 +58,7 @@ app.MapPost("/auth/login", async (HttpContext context, string email, string pass
     await context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
         new System.Security.Claims.ClaimsPrincipal(identity));
     return Results.Redirect("/");
-}).AllowAnonymous();
+}).AllowAnonymous().DisableAntiforgery();
 
 app.MapPost("/auth/logout", async (HttpContext context) =>
 {
