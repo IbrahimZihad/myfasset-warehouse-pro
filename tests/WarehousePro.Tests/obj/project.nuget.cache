@@ -1,6 +1,6 @@
 {
   "version": 2,
-  "dgSpecHash": "RhogSKm+k58=",
+  "dgSpecHash": "453cI9KC8yg=",
   "success": true,
   "projectFilePath": "F:\\Ibrahim\\myfasset-warehouse-pro\\tests\\WarehousePro.Tests\\WarehousePro.Tests.csproj",
   "expectedPackageFiles": [
@@ -10,7 +10,7 @@
     "C:\\Users\\User\\.nuget\\packages\\microsoft.entityframeworkcore.abstractions\\11.0.1\\microsoft.entityframeworkcore.abstractions.11.0.1.nupkg.sha512",
     "C:\\Users\\User\\.nuget\\packages\\microsoft.entityframeworkcore.analyzers\\11.0.1\\microsoft.entityframeworkcore.analyzers.11.0.1.nupkg.sha512",
     "C:\\Users\\User\\.nuget\\packages\\microsoft.entityframeworkcore.inmemory\\11.0.1\\microsoft.entityframeworkcore.inmemory.11.0.1.nupkg.sha512",
-    "C:\\Users\\User\\.nuget\\packages\\microsoft.entityframeworkcore.relational\\11.0.0\\microsoft.entityframeworkcore.relational.11.0.0.nupkg.sha512",
+    "C:\\Users\\User\\.nuget\\packages\\microsoft.entityframeworkcore.relational\\11.0.1\\microsoft.entityframeworkcore.relational.11.0.1.nupkg.sha512",
     "C:\\Users\\User\\.nuget\\packages\\microsoft.extensions.caching.memory\\11.0.1\\microsoft.extensions.caching.memory.11.0.1.nupkg.sha512",
     "C:\\Users\\User\\.nuget\\packages\\microsoft.extensions.dependencyinjection\\11.0.1\\microsoft.extensions.dependencyinjection.11.0.1.nupkg.sha512",
     "C:\\Users\\User\\.nuget\\packages\\microsoft.extensions.logging\\11.0.1\\microsoft.extensions.logging.11.0.1.nupkg.sha512",
