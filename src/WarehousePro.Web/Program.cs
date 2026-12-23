@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 using System.Threading.RateLimiting;
 using WarehousePro.Web.Components;
+using WarehousePro.Web.Api;
 using WarehousePro.Web.Data;
 using WarehousePro.Web.Models;
 using WarehousePro.Web.Services;
@@ -27,7 +28,12 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
         options.ExpireTimeSpan = TimeSpan.FromHours(8);
         options.SlidingExpiration = true;
     });
-builder.Services.AddAuthorization();
+builder.Services.AddAuthorization(options =>
+{
+    options.AddPolicy("WarehouseManagers", policy =>
+        policy.RequireRole(UserRole.SuperAdmin.ToString(), UserRole.WarehouseManager.ToString(),
+            UserRole.DepartmentManager.ToString()));
+});
 builder.Services.AddRateLimiter(options =>
 {
     options.AddFixedWindowLimiter("login", limiter =>
@@ -100,6 +106,7 @@ app.MapPost("/auth/logout", async (HttpContext context) =>
 }).RequireAuthorization();
 
 app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
+app.MapWarehouseApi();
 
 using (var scope = app.Services.CreateScope())
 {
