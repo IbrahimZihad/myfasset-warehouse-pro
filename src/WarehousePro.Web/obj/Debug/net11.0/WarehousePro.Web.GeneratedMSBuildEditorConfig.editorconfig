@@ -45,6 +45,10 @@ build_metadata.AdditionalFiles.CssScope =
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xDb3VudGVyLnJhem9y
 build_metadata.AdditionalFiles.CssScope = 
 
+[F:/Ibrahim/myfasset-warehouse-pro/src/WarehousePro.Web/Components/Pages/Departments.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xEZXBhcnRtZW50cy5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
 [F:/Ibrahim/myfasset-warehouse-pro/src/WarehousePro.Web/Components/Pages/Employees.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xFbXBsb3llZXMucmF6b3I=
 build_metadata.AdditionalFiles.CssScope = 
@@ -73,12 +77,20 @@ build_metadata.AdditionalFiles.CssScope =
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xQbGFubmluZy5yYXpvcg==
 build_metadata.AdditionalFiles.CssScope = 
 
+[F:/Ibrahim/myfasset-warehouse-pro/src/WarehousePro.Web/Components/Pages/Reports.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xSZXBvcnRzLnJhem9y
+build_metadata.AdditionalFiles.CssScope = 
+
 [F:/Ibrahim/myfasset-warehouse-pro/src/WarehousePro.Web/Components/Pages/Staffing.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xTdGFmZmluZy5yYXpvcg==
 build_metadata.AdditionalFiles.CssScope = 
 
 [F:/Ibrahim/myfasset-warehouse-pro/src/WarehousePro.Web/Components/Pages/Transfers.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xUcmFuc2ZlcnMucmF6b3I=
+build_metadata.AdditionalFiles.CssScope = 
+
+[F:/Ibrahim/myfasset-warehouse-pro/src/WarehousePro.Web/Components/Pages/Users.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xVc2Vycy5yYXpvcg==
 build_metadata.AdditionalFiles.CssScope = 
 
 [F:/Ibrahim/myfasset-warehouse-pro/src/WarehousePro.Web/Components/Pages/Weather.razor]

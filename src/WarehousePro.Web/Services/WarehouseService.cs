@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
 using WarehousePro.Web.Data;
 using WarehousePro.Web.Domain;
 using WarehousePro.Web.Models;

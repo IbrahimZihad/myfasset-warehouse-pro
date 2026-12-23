@@ -33,6 +33,9 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy("WarehouseManagers", policy =>
         policy.RequireRole(UserRole.SuperAdmin.ToString(), UserRole.WarehouseManager.ToString(),
             UserRole.DepartmentManager.ToString()));
+    options.AddPolicy("WarehouseAdmins", policy =>
+        policy.RequireRole(UserRole.SuperAdmin.ToString(), UserRole.WarehouseManager.ToString()));
+    options.AddPolicy("SuperAdmins", policy => policy.RequireRole(UserRole.SuperAdmin.ToString()));
 });
 builder.Services.AddRateLimiter(options =>
 {
