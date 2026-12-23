@@ -363,6 +363,76 @@ public static class WarehouseApi
             return Results.File(Encoding.UTF8.GetBytes(csv.ToString()), "text/csv", "warehouse-progress.csv");
         });
 
+        api.MapGet("/reports/overtime.csv", async (DateTime from, DateTime to, Guid? departmentId,
+            ClaimsPrincipal user, WarehouseDbContext db, CancellationToken ct) =>
+        {
+            if (!ResolveReportDepartment(user, ref departmentId, out var scopeFailure)) return scopeFailure!;
+            if (to.Date < from.Date) return Error("'to' must be on or after 'from'.");
+            var shifts = await db.EmployeeShifts.Include(x => x.Employee).Include(x => x.Department).Include(x => x.Shift)
+                .Where(x => x.WorkDate.Date >= from.Date && x.WorkDate.Date <= to.Date &&
+                            (!departmentId.HasValue || x.DepartmentId == departmentId.Value))
+                .OrderBy(x => x.WorkDate).ThenBy(x => x.Employee!.LastName).ToListAsync(ct);
+            var csv = new StringBuilder("WorkDate,EmployeeNumber,Employee,Department,Shift,Status,PlannedEnd,ActualEnd,OvertimeMinutes\r\n");
+            foreach (var row in shifts)
+            {
+                var plannedEnd = row.Shift == null
+                    ? (DateTime?)null
+                    : row.WorkDate.Date + row.Shift.EndTime.ToTimeSpan() +
+                      (row.Shift.EndTime <= row.Shift.StartTime ? TimeSpan.FromDays(1) : TimeSpan.Zero);
+                var overtime = row.Status == "Finished" && row.ActualEndTime.HasValue && plannedEnd.HasValue
+                    ? Math.Max(0, (int)Math.Round((row.ActualEndTime.Value - plannedEnd.Value).TotalMinutes))
+                    : 0;
+                csv.AppendLine(string.Join(",", new[]
+                {
+                    Csv(row.WorkDate.ToString("yyyy-MM-dd")),
+                    Csv(row.Employee?.EmployeeNumber ?? ""),
+                    Csv($"{row.Employee?.FirstName} {row.Employee?.LastName}"),
+                    Csv(row.Department?.Name ?? ""),
+                    Csv(row.Shift?.Name ?? ""),
+                    Csv(row.Status),
+                    Csv(plannedEnd?.ToString("yyyy-MM-dd HH:mm") ?? ""),
+                    Csv(row.ActualEndTime?.ToString("yyyy-MM-dd HH:mm") ?? ""),
+                    overtime.ToString()
+                }));
+            }
+            return Results.File(Encoding.UTF8.GetBytes(csv.ToString()), "text/csv", "warehouse-overtime.csv");
+        });
+
+        api.MapGet("/reports/performance.csv", async (DateTime from, DateTime to, Guid? departmentId,
+            ClaimsPrincipal user, WarehouseDbContext db, CancellationToken ct) =>
+        {
+            if (!ResolveReportDepartment(user, ref departmentId, out var scopeFailure)) return scopeFailure!;
+            if (to.Date < from.Date) return Error("'to' must be on or after 'from'.");
+            var workloads = await db.Workloads.Include(x => x.Department)
+                .Where(x => x.WorkDate.Date >= from.Date && x.WorkDate.Date <= to.Date &&
+                            (!departmentId.HasValue || x.DepartmentId == departmentId.Value))
+                .OrderBy(x => x.WorkDate).ThenBy(x => x.Department!.Name).ToListAsync(ct);
+            var workloadIds = workloads.Select(x => x.Id).ToArray();
+            var progress = await db.WorkProgresses.Where(x => workloadIds.Contains(x.WorkloadId))
+                .OrderBy(x => x.RecordedAt).ToListAsync(ct);
+            var finalProgress = progress.GroupBy(x => x.WorkloadId)
+                .ToDictionary(x => x.Key, x => x.Last().RecordedAt);
+            var csv = new StringBuilder("WorkDate,Department,PlannedDeadline,CompletedColli,TotalColli,ActualFinish,VarianceMinutes,Result\r\n");
+            foreach (var workload in workloads)
+            {
+                var total = workload.OriginalColli + workload.AdditionalColli;
+                var isComplete = workload.CompletedColli >= total && finalProgress.TryGetValue(workload.Id, out var actualFinish);
+                var variance = isComplete ? (int?)Math.Round((actualFinish - workload.Deadline).TotalMinutes) : null;
+                csv.AppendLine(string.Join(",", new[]
+                {
+                    Csv(workload.WorkDate.ToString("yyyy-MM-dd")),
+                    Csv(workload.Department?.Name ?? ""),
+                    Csv(workload.Deadline.ToString("yyyy-MM-dd HH:mm")),
+                    workload.CompletedColli.ToString(),
+                    total.ToString(),
+                    isComplete ? Csv(actualFinish.ToString("yyyy-MM-dd HH:mm")) : "",
+                    variance?.ToString() ?? "",
+                    isComplete ? (variance <= 0 ? "On time" : "Late") : "Incomplete"
+                }));
+            }
+            return Results.File(Encoding.UTF8.GetBytes(csv.ToString()), "text/csv", "warehouse-performance.csv");
+        });
+
         var admin = app.MapGroup("/api/admin").RequireAuthorization("SuperAdmins");
         admin.MapGet("/users", async (WarehouseDbContext db, CancellationToken ct) =>
             Results.Ok(await db.Users.Include(x => x.Department)

@@ -1,0 +1,95 @@
+@page "/employees/{EmployeeId:guid}"
+@attribute [Authorize(Roles = "SuperAdmin,WarehouseManager,DepartmentManager")]
+@inject WarehouseDbContext Db
+@using System.Security.Claims
+
+<PageTitle>Employee history</PageTitle>
+<div class="page-heading">
+  <div><p class="eyebrow">WORKFORCE</p><h1>Employee history</h1></div>
+  <a class="secondary-button" href="/employees">Back to employees</a>
+</div>
+
+@if (employee == null)
+{
+  <p class="muted">Employee not found or outside your department scope.</p>
+}
+else
+{
+  <section class="metric-grid">
+    <article class="metric-card"><span>Employee</span><strong>@employee.FirstName @employee.LastName</strong><small>@employee.EmployeeNumber</small></article>
+    <article class="metric-card"><span>Department</span><strong>@employee.DefaultDepartment?.Name</strong><small>@employee.Status</small></article>
+    <article class="metric-card"><span>Qualifications</span><strong>@qualifications.Count(x => x.IsApproved)</strong><small>Approved departments</small></article>
+    <article class="metric-card"><span>Productivity records</span><strong>@productivities.Count</strong><small>Historical measurements</small></article>
+  </section>
+
+  <section class="section-heading"><div><h2>Qualifications</h2></div></section>
+  <div class="table-card"><table>
+    <thead><tr><th>Department</th><th>Level</th><th>Status</th></tr></thead>
+    <tbody>@foreach (var item in qualifications)
+    {
+      <tr><td>@item.Department?.Name</td><td>@item.QualificationLevel</td><td>@(item.IsApproved ? "Approved" : "Pending approval")</td></tr>
+    }</tbody>
+  </table></div>
+
+  <section class="section-heading"><div><h2>Productivity history</h2></div></section>
+  <div class="table-card"><table>
+    <thead><tr><th>Effective</th><th>Department</th><th>Colli/hour</th><th>Measurement</th></tr></thead>
+    <tbody>@foreach (var item in productivities)
+    {
+      <tr><td>@item.EffectiveFrom.ToString("yyyy-MM-dd")</td><td>@item.Department?.Name</td><td>@item.AverageColliPerHour.ToString("0.##")</td><td>@item.MeasurementPeriod</td></tr>
+    }</tbody>
+  </table></div>
+
+  <section class="section-heading"><div><h2>Shift and attendance history</h2></div></section>
+  <div class="table-card"><table>
+    <thead><tr><th>Date</th><th>Department</th><th>Shift</th><th>Status</th><th>Break</th><th>Clock in</th><th>Clock out</th></tr></thead>
+    <tbody>@foreach (var item in shifts)
+    {
+      <tr><td>@item.WorkDate.ToString("yyyy-MM-dd")</td><td>@item.Department?.Name</td><td>@item.Shift?.Name</td><td>@item.Status</td><td>@item.BreakTakenMinutes min</td><td>@(item.ActualStartTime?.ToString("HH:mm") ?? "-")</td><td>@(item.ActualEndTime?.ToString("HH:mm") ?? "-")</td></tr>
+    }</tbody>
+  </table></div>
+
+  <section class="section-heading"><div><h2>Work assignments</h2></div></section>
+  <div class="table-card"><table>
+    <thead><tr><th>Workload date</th><th>Department</th><th>Assignment</th><th>Started</th><th>Finished</th></tr></thead>
+    <tbody>@foreach (var item in assignments)
+    {
+      <tr><td>@item.Workload?.WorkDate.ToString("yyyy-MM-dd")</td><td>@item.Department?.Name</td><td>@item.Status</td><td>@(item.ActualStartAt?.ToString("HH:mm") ?? "-")</td><td>@(item.ActualEndAt?.ToString("HH:mm") ?? "-")</td></tr>
+    }</tbody>
+  </table></div>
+}
+
+@code {
+  [Parameter] public Guid EmployeeId { get; set; }
+  [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+  private Employee? employee;
+  private List<EmployeeSkill> qualifications = new();
+  private List<EmployeeProductivity> productivities = new();
+  private List<EmployeeShift> shifts = new();
+  private List<EmployeeAssignment> assignments = new();
+
+  protected override async Task OnParametersSetAsync()
+  {
+    var user = (await AuthenticationStateTask).User;
+    Guid? scope = null;
+    if (user.IsInRole(UserRole.DepartmentManager.ToString()))
+      scope = Guid.TryParse(user.FindFirstValue("department_id"), out var departmentId) ? departmentId : Guid.Empty;
+
+    employee = await Db.Employees.Include(x => x.DefaultDepartment)
+      .FirstOrDefaultAsync(x => x.Id == EmployeeId && (!scope.HasValue || x.DefaultDepartmentId == scope.Value));
+    if (employee == null) return;
+
+    qualifications = await Db.EmployeeSkills.Include(x => x.Department)
+      .Where(x => x.EmployeeId == EmployeeId && (!scope.HasValue || x.DepartmentId == scope.Value))
+      .OrderBy(x => x.Department!.Name).ToListAsync();
+    productivities = await Db.EmployeeProductivities.Include(x => x.Department)
+      .Where(x => x.EmployeeId == EmployeeId && (!scope.HasValue || x.DepartmentId == scope.Value))
+      .OrderByDescending(x => x.EffectiveFrom).ToListAsync();
+    shifts = await Db.EmployeeShifts.Include(x => x.Department).Include(x => x.Shift)
+      .Where(x => x.EmployeeId == EmployeeId && (!scope.HasValue || x.DepartmentId == scope.Value))
+      .OrderByDescending(x => x.WorkDate).Take(100).ToListAsync();
+    assignments = await Db.EmployeeAssignments.Include(x => x.Department).Include(x => x.Workload)
+      .Where(x => x.EmployeeId == EmployeeId && (!scope.HasValue || x.DepartmentId == scope.Value))
+      .OrderByDescending(x => x.AssignedAt).Take(100).ToListAsync();
+  }
+}

@@ -50,7 +50,7 @@
   </section>
 </div>
 
-<section class="section-heading"><div><h2>Active employees</h2><p>Search/filter and employee history pages are not yet included.</p></div></section>
+<section class="section-heading"><div><h2>Active employees</h2><p>View each employee's qualification, productivity, shift, and attendance history.</p></div></section>
 <div class="table-card">
   <table>
     <thead><tr><th>Employee</th><th>Number</th><th>Department</th><th>Status</th><th>Qualifications</th><th>Actions</th></tr></thead>
@@ -64,6 +64,7 @@
           <td><span class="status-pill">@employee.Status</span></td>
           <td>@(skills.GetValueOrDefault(employee.Id) ?? "None")</td>
           <td>
+            <a class="secondary-button" href="@($"/employees/{employee.Id}")">History</a>
             <button class="secondary-button" @onclick="() => BeginEdit(employee)">Edit</button>
             <button class="secondary-button" @onclick="() => Deactivate(employee.Id)">Deactivate</button>
           </td>

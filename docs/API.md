@@ -8,7 +8,7 @@
   - `GET /shifts`; `POST /shifts` requires warehouse-admin role; `POST /shifts/schedule`; `PUT /attendance/{id}`.
   - `GET /dashboard`; `POST /workloads`; `POST /workloads/{id}/progress`; `POST /workloads/{id}/additional`.
   - `GET /transfers/recommendations`; `POST /transfers/requests`; `POST /transfers/{id}/decision`.
-  - CSV reports: `GET /reports/daily.csv`, `/reports/productivity.csv`, `/reports/attendance.csv`, `/reports/transfers.csv`, and `/reports/progress.csv`.
+  - CSV reports: `GET /reports/daily.csv`, `/reports/productivity.csv`, `/reports/attendance.csv`, `/reports/transfers.csv`, `/reports/progress.csv`, `/reports/overtime.csv`, and `/reports/performance.csv`.
 - SuperAdmin API: `GET /api/admin/users`, `POST /api/admin/users`, and `POST /api/admin/users/{id}/deactivate`.
 - Razor routes include `/`, `/operations`, `/planning`, `/staffing`, `/employees`, `/transfers`, `/departments`, `/users`, and `/reports`.
 
