@@ -284,6 +284,104 @@ public class WarehouseService(WarehouseDbContext db)
         return employee.Id;
     }
 
+    public async Task SaveDepartmentAsync(Guid? departmentId, string name, string code, string? description,
+        int minimumStaffing, bool isActive, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 50)
+            throw new InvalidOperationException("Department name is required and must be 50 characters or fewer.");
+        if (string.IsNullOrWhiteSpace(code) || code.Length > 20)
+            throw new InvalidOperationException("Department code is required and must be 20 characters or fewer.");
+        if (minimumStaffing < 0)
+            throw new InvalidOperationException("Minimum staffing cannot be negative.");
+        if (description?.Length > 500)
+            throw new InvalidOperationException("Description must be 500 characters or fewer.");
+
+        var normalizedCode = code.Trim().ToUpperInvariant();
+        if (await db.Departments.AnyAsync(x =>
+                x.Code == normalizedCode && (!departmentId.HasValue || x.Id != departmentId.Value), ct))
+            throw new InvalidOperationException("Department code is already in use.");
+
+        Department department;
+        if (departmentId.HasValue)
+            department = await db.Departments.FirstOrDefaultAsync(x => x.Id == departmentId.Value, ct)
+                ?? throw new InvalidOperationException("Department not found.");
+        else
+        {
+            department = new Department();
+            db.Departments.Add(department);
+        }
+
+        department.Name = name.Trim();
+        department.Code = normalizedCode;
+        department.Description = description?.Trim();
+        department.MinimumStaffing = minimumStaffing;
+        department.IsActive = isActive;
+        db.AuditLogs.Add(new AuditLog
+        {
+            Action = departmentId.HasValue ? "Department.Updated" : "Department.Created",
+            EntityType = "Department",
+            EntityId = department.Id.ToString(),
+            NewValues = $"{{\"name\":\"{department.Name}\",\"code\":\"{department.Code}\",\"minimumStaffing\":{minimumStaffing},\"isActive\":{isActive.ToString().ToLowerInvariant()}}}"
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
+    public async Task<Guid> CreateUserAsync(string name, string email, string password, UserRole role,
+        Guid? departmentId, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 100)
+            throw new InvalidOperationException("Name is required and must be 100 characters or fewer.");
+        if (string.IsNullOrWhiteSpace(email) || email.Length > 200 ||
+            !new System.ComponentModel.DataAnnotations.EmailAddressAttribute().IsValid(email))
+            throw new InvalidOperationException("A valid email address is required.");
+        if (password.Length < 12)
+            throw new InvalidOperationException("Passwords must contain at least 12 characters.");
+        if (await db.Users.AnyAsync(x => x.Email == email.Trim(), ct))
+            throw new InvalidOperationException("Email is already registered.");
+        if (role == UserRole.DepartmentManager)
+        {
+            if (!departmentId.HasValue || !await db.Departments.AnyAsync(x => x.Id == departmentId.Value && x.IsActive, ct))
+                throw new InvalidOperationException("Department managers must be assigned to an active department.");
+        }
+        else departmentId = null;
+
+        var user = new UserAccount
+        {
+            Name = name.Trim(),
+            Email = email.Trim(),
+            Role = role,
+            DepartmentId = departmentId
+        };
+        user.PasswordHash = new PasswordHasher<UserAccount>().HashPassword(user, password);
+        db.Users.Add(user);
+        db.AuditLogs.Add(new AuditLog
+        {
+            Action = "User.Created",
+            EntityType = "User",
+            EntityId = user.Id.ToString(),
+            NewValues = $"{{\"email\":\"{user.Email}\",\"role\":\"{role}\",\"departmentId\":\"{departmentId}\"}}"
+        });
+        await db.SaveChangesAsync(ct);
+        return user.Id;
+    }
+
+    public async Task DeactivateUserAsync(Guid userId, CancellationToken ct = default)
+    {
+        var user = await db.Users.FirstOrDefaultAsync(x => x.Id == userId, ct)
+            ?? throw new InvalidOperationException("User not found.");
+        if (user.Role == UserRole.SuperAdmin &&
+            await db.Users.CountAsync(x => x.Role == UserRole.SuperAdmin && x.IsActive, ct) <= 1)
+            throw new InvalidOperationException("The final active super administrator cannot be deactivated.");
+        user.IsActive = false;
+        db.AuditLogs.Add(new AuditLog
+        {
+            Action = "User.Deactivated",
+            EntityType = "User",
+            EntityId = userId.ToString()
+        });
+        await db.SaveChangesAsync(ct);
+    }
+
     public async Task UpdateEmployeeAsync(Guid employeeId, EmployeeEdit input, CancellationToken ct = default)
     {
         ValidateEmployee(input);
