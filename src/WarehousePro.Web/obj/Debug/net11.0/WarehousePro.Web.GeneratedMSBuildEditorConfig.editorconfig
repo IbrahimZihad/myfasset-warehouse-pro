@@ -61,6 +61,10 @@ build_metadata.AdditionalFiles.CssScope =
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xFcnJvci5yYXpvcg==
 build_metadata.AdditionalFiles.CssScope = 
 
+[F:/Ibrahim/myfasset-warehouse-pro/src/WarehousePro.Web/Components/Pages/Forecast.razor]
+build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xGb3JlY2FzdC5yYXpvcg==
+build_metadata.AdditionalFiles.CssScope = 
+
 [F:/Ibrahim/myfasset-warehouse-pro/src/WarehousePro.Web/Components/Pages/Home.razor]
 build_metadata.AdditionalFiles.TargetPath = Q29tcG9uZW50c1xQYWdlc1xIb21lLnJhem9y
 build_metadata.AdditionalFiles.CssScope = 

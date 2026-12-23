@@ -142,6 +142,59 @@ public class WarehouseServiceTests
         Assert.Equal(target.Id, (await db.EmployeeShifts.SingleAsync()).DepartmentId);
     }
 
+    [Fact]
+    public async Task DepartmentForecastIncludesRequiredEmployeeCountAndLaborHours()
+    {
+        await using var db = CreateContext();
+        var workDate = DateTime.Today.AddDays(1);
+        var department = new Department { Name = "Forecast", Code = "FCST", MinimumStaffing = 1 };
+        var employee = new Employee
+        {
+            EmployeeNumber = "EMP-4",
+            FirstName = "Dee",
+            LastName = "Sund",
+            Email = "dee@example.test",
+            DefaultDepartment = department
+        };
+        var shift = new Shift
+        {
+            Name = "Day",
+            StartTime = new TimeOnly(6, 0),
+            EndTime = new TimeOnly(14, 0),
+            BreakDurationMinutes = 30
+        };
+        db.AddRange(department, employee, shift);
+        db.EmployeeSkills.Add(new EmployeeSkill { Employee = employee, Department = department, IsApproved = true });
+        db.EmployeeProductivities.Add(new EmployeeProductivity
+        {
+            Employee = employee,
+            Department = department,
+            AverageColliPerHour = 100
+        });
+        db.EmployeeShifts.Add(new EmployeeShift
+        {
+            Employee = employee,
+            Department = department,
+            Shift = shift,
+            WorkDate = workDate,
+            Status = "Scheduled"
+        });
+        db.Workloads.Add(new Workload
+        {
+            Department = department,
+            WorkDate = workDate,
+            OriginalColli = 500,
+            Deadline = workDate.AddHours(18)
+        });
+        await db.SaveChangesAsync();
+
+        var forecast = Assert.Single(await new WarehouseService(db).GetDepartmentStatusesAsync(workDate));
+
+        Assert.Equal(5m, forecast.RequiredLaborHours);
+        Assert.Equal(1, forecast.RequiredEmployees);
+        Assert.Equal(1, forecast.CapacityEmployees);
+    }
+
     private static WarehouseDbContext CreateContext()
     {
         var options = new DbContextOptionsBuilder<WarehouseDbContext>()

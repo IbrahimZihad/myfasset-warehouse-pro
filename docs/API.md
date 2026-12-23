@@ -10,6 +10,6 @@
   - `GET /transfers/recommendations`; `POST /transfers/requests`; `POST /transfers/{id}/decision`.
   - CSV reports: `GET /reports/daily.csv`, `/reports/productivity.csv`, `/reports/attendance.csv`, `/reports/transfers.csv`, `/reports/progress.csv`, `/reports/overtime.csv`, and `/reports/performance.csv`.
 - SuperAdmin API: `GET /api/admin/users`, `POST /api/admin/users`, and `POST /api/admin/users/{id}/deactivate`.
-- Razor routes include `/`, `/operations`, `/planning`, `/staffing`, `/employees`, `/transfers`, `/departments`, `/users`, and `/reports`.
+- Razor routes include `/`, `/operations`, `/planning`, `/forecast`, `/staffing`, `/employees`, `/transfers`, `/departments`, `/users`, and `/reports`.
 
 API access requires the authenticated cookie. Department managers are scoped to their assigned department. Mutating workflow methods are implemented in `WarehouseService`; login form submissions use antiforgery validation and rate limiting.

@@ -15,6 +15,7 @@ public sealed record DepartmentStatus(
     int AvailableEmployees,
     decimal Progress,
     decimal CompletionHours,
+    decimal RequiredLaborHours,
     string Status,
     string DeadlineLabel,
     IReadOnlyCollection<string> Warnings,
@@ -78,7 +79,7 @@ public class WarehouseService(WarehouseDbContext db, WarehouseUpdateNotifier? no
             if (workload == null)
             {
                 result.Add(new DepartmentStatus(department, null, 0, department.MinimumStaffing,
-                    0, presentShifts.Count, 0, 0, "No workload", "No deadline",
+                    0, presentShifts.Count, 0, 0, 0, "No workload", "No deadline",
                     Array.Empty<string>(), 0, null, presentShifts.Count, qualifiedShifts.Count,
                     capacityShifts.Count));
                 continue;
@@ -123,7 +124,7 @@ public class WarehouseService(WarehouseDbContext db, WarehouseUpdateNotifier? no
             result.Add(new DepartmentStatus(department, workload, remaining,
                 requiredEmployees, presentShifts.Count, presentShifts.Count,
                 decimal.Round(progress, 1), forecast.ProjectedCompletionHours,
-                status, deadlineLabel, warnings, forecast.ExtraEmployeeHours,
+                decimal.Round(remaining / forecast.AverageProductivity, 1), status, deadlineLabel, warnings, forecast.ExtraEmployeeHours,
                 forecast.ProjectedCompletionAt, presentShifts.Count, qualifiedShifts.Count,
                 capacityShifts.Count));
         }

@@ -1,0 +1,115 @@
+@page "/forecast"
+@attribute [Authorize(Roles = "SuperAdmin,WarehouseManager,DepartmentManager")]
+@implements IDisposable
+@inject WarehouseService Warehouse
+@inject WarehouseUpdateNotifier Updates
+@using System.Security.Claims
+
+<PageTitle>Workforce forecast</PageTitle>
+<div class="page-heading">
+  <div><p class="eyebrow">STAFFING PREDICTION</p><h1>Workforce forecast</h1></div>
+  <div class="date-select">
+    <label>Work date<input type="date" @bind="workDate" /></label>
+    <button class="primary-button" @onclick="LoadForecast">Update forecast</button>
+  </div>
+</div>
+
+<section class="section-heading forecast-heading">
+  <div>
+    <h2>Employees and work hours required</h2>
+    <p>Forecasts use saved workload and progress, approved department qualifications, shift schedules, attendance, and recorded productivity. Enter workload in <a href="/planning">Workload planning</a> and refresh this forecast.</p>
+  </div>
+</section>
+
+@if (loading)
+{
+  <p class="muted">Calculating staffing forecast...</p>
+}
+else if (forecasts.Count == 0)
+{
+  <div class="empty-state"><strong>No workload found for @workDate.ToString("yyyy-MM-dd")</strong><p>Save a department workload to see the required employee count and work hours.</p><a class="primary-button" href="/planning">Open workload planning</a></div>
+}
+else
+{
+  <div class="metric-grid">
+    <article class="metric-card"><span>Departments forecast</span><strong>@forecasts.Count</strong><small>For @workDate.ToString("ddd, dd MMM")</small></article>
+    <article class="metric-card"><span>Remaining work</span><strong>@forecasts.Sum(x => x.RemainingColli).ToString("N0")</strong><small>Colli not yet completed</small></article>
+    <article class="metric-card"><span>Required employee-hours</span><strong>@forecasts.Sum(x => x.RequiredLaborHours).ToString("N1")</strong><small>Labor needed at recorded productivity</small></article>
+    <article class="metric-card"><span>Departments short</span><strong>@forecasts.Count(x => x.Status == "Shortage")</strong><small>Staffing or deadline risk</small></article>
+  </div>
+
+  <div class="table-card">
+    <table>
+      <thead>
+        <tr><th>Department</th><th>Remaining colli</th><th>Labor hours required</th><th>Employees required</th><th>Scheduled capacity</th><th>Projected finish</th><th>Extra employee-hours</th><th>Assessment</th></tr>
+      </thead>
+      <tbody>
+      @foreach (var item in forecasts)
+      {
+        <tr>
+          <td><strong>@item.Department.Name</strong><small>Deadline @item.DeadlineLabel</small></td>
+          <td>@item.RemainingColli.ToString("N0")</td>
+          <td>@item.RequiredLaborHours.ToString("N1") h</td>
+          <td><strong>@item.RequiredEmployees</strong><small>@item.PresentEmployees present / @item.ScheduledEmployees scheduled</small></td>
+          <td>@item.CapacityEmployees employees</td>
+          <td>@(item.ProjectedCompletionAt?.ToString("HH:mm") ?? "Attendance needed")</td>
+          <td>@item.ExtraEmployeeHours.ToString("N1") h</td>
+          <td><span class="status-pill @(item.Status == "Shortage" ? "pill-red" : "pill-green")">@item.Status</span></td>
+        </tr>
+        @if (item.Warnings.Count > 0)
+        {
+          <tr><td colspan="8"><small class="warning">@string.Join(" ", item.Warnings)</small></td></tr>
+        }
+      }
+      </tbody>
+    </table>
+  </div>
+  <p class="muted">Employee-hours represent total remaining labor. Employees required is adjusted for their scheduled productive hours and department minimum staffing. Productivity defaults to 100 colli/hour where no approved measurement is available.</p>
+}
+
+@code {
+  private DateTime workDate = DateTime.Today;
+  private List<DepartmentStatus> forecasts = new();
+  private bool loading;
+  [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+
+  protected override Task OnInitializedAsync()
+  {
+    Updates.Updated += Refresh;
+    return LoadForecast();
+  }
+
+  private void Refresh() => _ = InvokeAsync(async () =>
+  {
+    await LoadForecast();
+    StateHasChanged();
+  });
+
+  private async Task LoadForecast()
+  {
+    loading = true;
+    try
+    {
+      forecasts.Clear();
+      var results = await Warehouse.GetDepartmentStatusesAsync(workDate);
+      var user = (await AuthenticationStateTask).User;
+      if (user.IsInRole(UserRole.DepartmentManager.ToString()))
+      {
+        var hasScope = Guid.TryParse(user.FindFirstValue("department_id"), out var departmentId);
+        forecasts = hasScope
+          ? results.Where(x => x.Department.Id == departmentId && x.Workload != null).ToList()
+          : new List<DepartmentStatus>();
+      }
+      else
+      {
+        forecasts = results.Where(x => x.Workload != null).ToList();
+      }
+    }
+    finally
+    {
+      loading = false;
+    }
+  }
+
+  public void Dispose() => Updates.Updated -= Refresh;
+}
