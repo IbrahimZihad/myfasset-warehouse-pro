@@ -1,7 +1,9 @@
 @page "/transfers"
 @attribute [Authorize(Roles = "SuperAdmin,WarehouseManager,DepartmentManager")]
 @inject WarehouseService Warehouse
-@inject AuthenticationStateProvider AuthenticationState
+@code {
+  [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+}
 
 <PageTitle>Transfer approvals</PageTitle>
 <div class="page-heading"><div><p class="eyebrow">WORKFORCE PLANNING</p><h1>Transfer approvals</h1></div></div>
@@ -76,7 +78,7 @@
   {
     try
     {
-      var state = await AuthenticationState.GetAuthenticationStateAsync();
+      var state = await AuthenticationStateTask;
       var userId = Guid.TryParse(state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var id)
         ? id : (Guid?)null;
       await Warehouse.RequestTransferAsync(candidate.EmployeeId, candidate.TargetDepartmentId, candidate.Reason, userId);
@@ -89,7 +91,7 @@
 
   private async Task Decide(Guid id, bool approve)
   {
-    var state = await AuthenticationState.GetAuthenticationStateAsync();
+    var state = await AuthenticationStateTask;
     var userId = Guid.TryParse(state.User.FindFirst(System.Security.Claims.ClaimTypes.NameIdentifier)?.Value, out var managerId)
       ? managerId : (Guid?)null;
     await Warehouse.DecideTransferAsync(id, approve, approve ? null : "Rejected by manager", userId);

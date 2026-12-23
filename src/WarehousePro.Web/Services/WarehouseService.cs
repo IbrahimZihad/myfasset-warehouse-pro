@@ -548,7 +548,7 @@ public class WarehouseService(WarehouseDbContext db)
         var departments = await db.Departments.Where(x => x.IsActive).ToDictionaryAsync(x => x.Id, ct);
         var dayShifts = await db.EmployeeShifts.Include(x => x.Employee).Include(x => x.Shift)
             .Where(x => x.WorkDate.Date == date && x.Employee!.IsActive &&
-                        (x.Status is "Present" or "Working"))
+                        (x.Status == "Present" || x.Status == "Working"))
             .ToListAsync(ct);
         var pendingIds = await db.TransferRequests.Where(x => x.Status == TransferStatus.Pending)
             .Select(x => x.EmployeeId).ToListAsync(ct);
