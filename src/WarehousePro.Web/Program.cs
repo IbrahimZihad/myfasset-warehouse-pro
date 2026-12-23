@@ -1,7 +1,9 @@
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using System.Threading.RateLimiting;
 using WarehousePro.Web.Components;
 using WarehousePro.Web.Data;
 using WarehousePro.Web.Models;
@@ -16,14 +18,33 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
     {
         options.LoginPath = "/login";
         options.AccessDeniedPath = "/login";
+        options.Cookie.HttpOnly = true;
+        options.Cookie.SameSite = SameSiteMode.Strict;
+        options.Cookie.SecurePolicy = builder.Environment.IsDevelopment()
+            ? CookieSecurePolicy.SameAsRequest
+            : CookieSecurePolicy.Always;
+        options.ExpireTimeSpan = TimeSpan.FromHours(8);
+        options.SlidingExpiration = true;
     });
 builder.Services.AddAuthorization();
+builder.Services.AddRateLimiter(options =>
+{
+    options.AddFixedWindowLimiter("login", limiter =>
+    {
+        limiter.PermitLimit = 5;
+        limiter.Window = TimeSpan.FromMinutes(1);
+        limiter.QueueLimit = 0;
+        limiter.AutoReplenishment = true;
+    });
+});
 
 var connectionString = builder.Configuration.GetConnectionString("WarehousePro");
 if (!string.IsNullOrWhiteSpace(connectionString))
     builder.Services.AddDbContext<WarehouseDbContext>(options => options.UseNpgsql(connectionString));
-else
+else if (builder.Environment.IsDevelopment())
     builder.Services.AddDbContext<WarehouseDbContext>(options => options.UseInMemoryDatabase("WarehousePro"));
+else
+    throw new InvalidOperationException("ConnectionStrings:WarehousePro must be configured outside Development.");
 
 builder.Services.AddScoped<WarehouseService>();
 
@@ -35,10 +56,21 @@ if (!app.Environment.IsDevelopment())
 app.UseStatusCodePagesWithReExecute("/not-found", createScopeForStatusCodePages: true);
 app.UseAuthentication();
 app.UseAuthorization();
+app.UseRateLimiter();
+app.UseAntiforgery();
 app.MapStaticAssets();
 
-app.MapPost("/auth/login", async (HttpContext context, WarehouseDbContext db) =>
+app.MapPost("/auth/login", async (HttpContext context, WarehouseDbContext db, IAntiforgery antiforgery) =>
 {
+    try
+    {
+        await antiforgery.ValidateRequestAsync(context);
+    }
+    catch (AntiforgeryValidationException)
+    {
+        return Results.BadRequest("Invalid or missing antiforgery token.");
+    }
+
     var email = context.Request.Form["email"].ToString();
     var password = context.Request.Form["password"].ToString();
     var user = await db.Users.FirstOrDefaultAsync(x => x.Email == email && x.IsActive);
@@ -58,7 +90,7 @@ app.MapPost("/auth/login", async (HttpContext context, WarehouseDbContext db) =>
     await context.SignInAsync(CookieAuthenticationDefaults.AuthenticationScheme,
         new System.Security.Claims.ClaimsPrincipal(identity));
     return Results.Redirect("/");
-}).AllowAnonymous().DisableAntiforgery();
+}).AllowAnonymous().RequireRateLimiting("login");
 
 app.MapPost("/auth/logout", async (HttpContext context) =>
 {
@@ -71,9 +103,26 @@ app.MapRazorComponents<App>().AddInteractiveServerRenderMode();
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<WarehouseDbContext>();
-    db.Database.EnsureCreated();
-    if (!await db.Departments.AnyAsync())
+    if (app.Environment.IsDevelopment())
+        db.Database.EnsureCreated();
+    else
+        await db.Database.MigrateAsync();
+
+    if (app.Environment.IsDevelopment() && !await db.Departments.AnyAsync())
         await SeedAsync(db);
+
+    if (!await db.Users.AnyAsync())
+    {
+        var email = app.Configuration["WarehousePro:InitialAdminEmail"];
+        var password = app.Configuration["WarehousePro:InitialAdminPassword"];
+        if (string.IsNullOrWhiteSpace(email) || string.IsNullOrWhiteSpace(password))
+            throw new InvalidOperationException("A fresh database requires WarehousePro:InitialAdminEmail and WarehousePro:InitialAdminPassword.");
+
+        var admin = new UserAccount { Name = "System Administrator", Email = email.Trim(), Role = UserRole.SuperAdmin };
+        admin.PasswordHash = new PasswordHasher<UserAccount>().HashPassword(admin, password);
+        db.Users.Add(admin);
+        await db.SaveChangesAsync();
+    }
 }
 
 app.Run();
