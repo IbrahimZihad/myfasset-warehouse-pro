@@ -23,6 +23,17 @@
     <button class="primary-button" @onclick="Schedule">Save shift</button>
     @if (!string.IsNullOrWhiteSpace(message)) { <p class="form-message @messageClass">@message</p> }
   </section>
+  <section class="form-card">
+    <h2>Configure a shift pattern</h2>
+    <p>Create shift patterns, including overnight or extended shifts. Breaks are deducted from productive time.</p>
+    <div class="form-grid">
+      <label>Shift name<input @bind="newShiftName" maxlength="50" placeholder="Evening / Extended" /></label>
+      <label>Break (minutes)<input type="number" min="0" @bind="newShiftBreak" /></label>
+      <label>Start time<input type="time" @bind="newShiftStart" /></label>
+      <label>End time<input type="time" @bind="newShiftEnd" /></label>
+    </div>
+    <button class="secondary-button" @onclick="CreateShift">Add shift pattern</button>
+  </section>
   <section class="form-card attendance-info">
     <h2>Attendance drives the forecast</h2>
     <p>Mark attendance as employees arrive. Absent, sick, leave, and finished-shift employees contribute no capacity. Break minutes are deducted from remaining productive time.</p>
@@ -83,6 +94,10 @@
   private DateTime workDate = DateTime.Today;
   private Guid employeeId, departmentId, shiftId;
   private string message = "", messageClass = "";
+  private string newShiftName = "";
+  private int newShiftBreak = 30;
+  private TimeOnly newShiftStart = new(14, 0);
+  private TimeOnly newShiftEnd = new(22, 0);
 
   protected override async Task OnInitializedAsync()
   {
@@ -128,6 +143,20 @@
       message = "Shift scheduled.";
       messageClass = "success-text";
       await Load();
+    }
+    catch (Exception ex) { message = ex.Message; messageClass = "error-text"; }
+  }
+
+  private async Task CreateShift()
+  {
+    try
+    {
+      var createdId = await Warehouse.CreateShiftAsync(newShiftName, newShiftStart, newShiftEnd, newShiftBreak);
+      shifts = await Db.Shifts.Where(x => x.IsActive).OrderBy(x => x.StartTime).ToListAsync();
+      shiftId = createdId;
+      message = "Shift pattern created. Select it above to schedule employees.";
+      messageClass = "success-text";
+      newShiftName = "";
     }
     catch (Exception ex) { message = ex.Message; messageClass = "error-text"; }
   }

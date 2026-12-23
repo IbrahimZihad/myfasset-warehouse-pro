@@ -245,6 +245,35 @@ public class WarehouseService(WarehouseDbContext db)
         await db.SaveChangesAsync(ct);
     }
 
+    public async Task<Guid> CreateShiftAsync(string name, TimeOnly startTime, TimeOnly endTime, int breakDurationMinutes,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(name)) throw new InvalidOperationException("Shift name is required.");
+        if (startTime == endTime) throw new InvalidOperationException("Shift start and end times cannot be the same.");
+        var durationMinutes = (endTime - startTime).TotalMinutes;
+        if (durationMinutes <= 0) durationMinutes += TimeSpan.FromDays(1).TotalMinutes;
+        if (breakDurationMinutes < 0 || breakDurationMinutes >= durationMinutes)
+            throw new InvalidOperationException("Break duration must be shorter than the shift.");
+
+        var shift = new Shift
+        {
+            Name = name.Trim(),
+            StartTime = startTime,
+            EndTime = endTime,
+            BreakDurationMinutes = breakDurationMinutes
+        };
+        db.Shifts.Add(shift);
+        db.AuditLogs.Add(new AuditLog
+        {
+            Action = "Shift.Created",
+            EntityType = "Shift",
+            EntityId = name.Trim(),
+            NewValues = $"{{\"start\":\"{startTime:HH:mm}\",\"end\":\"{endTime:HH:mm}\",\"breakMinutes\":{breakDurationMinutes}}}"
+        });
+        await db.SaveChangesAsync(ct);
+        return shift.Id;
+    }
+
     public async Task UpdateAttendanceAsync(Guid employeeShiftId, EmployeeStatus status, int breakTakenMinutes,
         CancellationToken ct = default)
     {
@@ -271,7 +300,9 @@ public class WarehouseService(WarehouseDbContext db)
             employeeShift.ActualEndTime = null;
         if (employeeShift.Status is "Absent" or "Sick" or "OnLeave" or "Finished")
             employeeShift.ActualEndTime = now;
-        employeeShift.Employee!.Status = status;
+        employeeShift.Employee!.Status = status == EmployeeStatus.Available
+            ? EmployeeStatus.Working
+            : status;
         db.AuditLogs.Add(new AuditLog
         {
             Action = "Attendance.Updated",
