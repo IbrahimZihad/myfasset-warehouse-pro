@@ -2,6 +2,7 @@
 @attribute [Authorize(Roles = "SuperAdmin,WarehouseManager,DepartmentManager")]
 @inject WarehouseDbContext Db
 @inject WarehouseService Warehouse
+@using System.Security.Claims
 
 <PageTitle>Daily workload planning</PageTitle>
 <div class="page-heading">
@@ -84,22 +85,31 @@
   private TimeOnly deadlineTime = new(18, 0);
   private string message = "";
   private string messageClass = "";
+  [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
 
   protected override async Task OnInitializedAsync()
   {
-    departments = await Db.Departments.Where(x => x.IsActive).OrderBy(x => x.Name).ToListAsync();
+    var scope = await GetDepartmentScope();
+    var departmentQuery = Db.Departments.Where(x => x.IsActive);
+    if (scope.HasValue) departmentQuery = departmentQuery.Where(x => x.Id == scope.Value);
+    departments = await departmentQuery.OrderBy(x => x.Name).ToListAsync();
     if (departments.Count > 0) departmentId = departments[0].Id;
     await LoadDay();
   }
 
   private async Task LoadDay()
   {
+    var scope = await GetDepartmentScope();
     workloads = await Db.Workloads.Include(x => x.Department)
-      .Where(x => x.WorkDate.Date == workDate.Date)
+      .Where(x => x.WorkDate.Date == workDate.Date &&
+                  (!scope.HasValue || x.DepartmentId == scope.Value))
       .OrderBy(x => x.Department!.Name).ToListAsync();
     if (workloads.Count > 0 && !workloads.Any(x => x.Id == selectedWorkloadId))
       selectedWorkloadId = workloads[0].Id;
-    forecasts = await Warehouse.GetDepartmentStatusesAsync(workDate);
+    var departmentForecasts = await Warehouse.GetDepartmentStatusesAsync(workDate);
+    forecasts = scope.HasValue
+      ? departmentForecasts.Where(x => x.Department.Id == scope.Value).ToArray()
+      : departmentForecasts;
     message = "";
   }
 
@@ -107,6 +117,8 @@
   {
     try
     {
+      if (departments.All(x => x.Id != departmentId))
+        throw new InvalidOperationException("You cannot manage workload for that department.");
       var deadline = workDate.Date + deadlineTime.ToTimeSpan();
       await Warehouse.SaveDailyWorkloadAsync(departmentId, workDate, originalColli, deadline, priority, notes);
       message = "Daily workload saved. Forecast has been recalculated.";
@@ -121,6 +133,8 @@
     try
     {
       if (selectedWorkloadId == Guid.Empty) throw new InvalidOperationException("Create a department workload first.");
+      if (!workloads.Any(x => x.Id == selectedWorkloadId))
+        throw new InvalidOperationException("You cannot change workload outside your department.");
       await Warehouse.AddAdditionalWorkloadAsync(selectedWorkloadId, additionalColli, additionalNotes);
       message = "Additional workload recorded.";
       messageClass = "success-text";
@@ -128,5 +142,14 @@
       await LoadDay();
     }
     catch (Exception ex) { message = ex.Message; messageClass = "error-text"; }
+  }
+
+  private async Task<Guid?> GetDepartmentScope()
+  {
+    var user = (await AuthenticationStateTask).User;
+    return user.IsInRole(UserRole.DepartmentManager.ToString()) &&
+           Guid.TryParse(user.FindFirstValue("department_id"), out var departmentId)
+      ? departmentId
+      : null;
   }
 }

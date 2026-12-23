@@ -1,6 +1,7 @@
 @page "/"
 @attribute [Authorize(Roles = "SuperAdmin,WarehouseManager,DepartmentManager")]
 @inject WarehouseService Warehouse
+@using System.Security.Claims
 
 <PageTitle>Warehouse dashboard</PageTitle>
 
@@ -63,5 +64,13 @@ else
 
 @code {
   private IReadOnlyCollection<DepartmentStatus>? statuses;
-  protected override async Task OnInitializedAsync() => statuses = await Warehouse.GetDepartmentStatusesAsync();
+  [CascadingParameter] private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+  protected override async Task OnInitializedAsync()
+  {
+    statuses = await Warehouse.GetDepartmentStatusesAsync();
+    var user = (await AuthenticationStateTask).User;
+    if (user.IsInRole(UserRole.DepartmentManager.ToString()) &&
+        Guid.TryParse(user.FindFirstValue("department_id"), out var departmentId))
+      statuses = statuses.Where(x => x.Department.Id == departmentId).ToArray();
+  }
 }
