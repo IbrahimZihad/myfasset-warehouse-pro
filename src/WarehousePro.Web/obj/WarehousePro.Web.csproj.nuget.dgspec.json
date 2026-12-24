@@ -10,7 +10,7 @@
         "projectUniqueName": "F:\\Ibrahim\\myfasset-warehouse-pro\\src\\WarehousePro.Web\\WarehousePro.Web.csproj",
         "projectName": "WarehousePro.Web",
         "projectPath": "F:\\Ibrahim\\myfasset-warehouse-pro\\src\\WarehousePro.Web\\WarehousePro.Web.csproj",
-        "packagesPath": "C:\\Users\\User\\.nuget\\packages\\",
+        "packagesPath": "F:\\nuget\\packages",
         "outputPath": "F:\\Ibrahim\\myfasset-warehouse-pro\\src\\WarehousePro.Web\\obj\\",
         "projectStyle": "PackageReference",
         "configFilePaths": [
@@ -63,6 +63,10 @@
               "version": "[11.0.1, )"
             },
             "Microsoft.EntityFrameworkCore.Relational": {
+              "target": "Package",
+              "version": "[11.0.1, )"
+            },
+            "Microsoft.EntityFrameworkCore.Sqlite": {
               "target": "Package",
               "version": "[11.0.1, )"
             },
