@@ -1,11 +1,11 @@
 # MYFASSET WarehousePro
 
-ASP.NET Core 11 / Blazor Server warehouse workforce and workload platform.
+Warehouse workforce and workload application built with ASP.NET Core 11 and Blazor Server.
 
 ## Run locally
 
 ```powershell
-F:\dotnet\dotnet.exe run --project src/WarehousePro.Web/WarehousePro.Web.csproj
+dotnet run --project src/WarehousePro.Web/WarehousePro.Web.csproj
 ```
 
 Development uses an EF Core in-memory database and automatically seeds six departments, employees, shifts, workloads, and a demo administrator. This in-memory data is discarded when the process restarts.
@@ -34,5 +34,5 @@ Outside Development, PostgreSQL is mandatory. Startup runs EF Core migrations an
 ## Tests
 
 ```powershell
-F:\dotnet\dotnet.exe test tests/WarehousePro.Tests/WarehousePro.Tests.csproj
+dotnet test tests/WarehousePro.Tests/WarehousePro.Tests.csproj
 ```
