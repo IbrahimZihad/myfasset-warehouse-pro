@@ -50,7 +50,12 @@ builder.Services.AddRateLimiter(options =>
 
 var connectionString = builder.Configuration.GetConnectionString("WarehousePro");
 if (!string.IsNullOrWhiteSpace(connectionString))
-    builder.Services.AddDbContext<WarehouseDbContext>(options => options.UseNpgsql(connectionString));
+{
+    if (connectionString.TrimStart().StartsWith("Data Source=", StringComparison.OrdinalIgnoreCase))
+        builder.Services.AddDbContext<WarehouseDbContext>(options => options.UseSqlite(connectionString));
+    else
+        builder.Services.AddDbContext<WarehouseDbContext>(options => options.UseNpgsql(connectionString));
+}
 else if (builder.Environment.IsDevelopment())
     builder.Services.AddDbContext<WarehouseDbContext>(options => options.UseInMemoryDatabase("WarehousePro"));
 else
@@ -117,7 +122,10 @@ app.MapWarehouseApi();
 using (var scope = app.Services.CreateScope())
 {
     var db = scope.ServiceProvider.GetRequiredService<WarehouseDbContext>();
-    if (app.Environment.IsDevelopment())
+    var provider = db.Database.ProviderName;
+    if (provider?.Contains("Sqlite", StringComparison.OrdinalIgnoreCase) == true)
+        await db.Database.EnsureCreatedAsync();
+    else if (app.Environment.IsDevelopment())
         db.Database.EnsureCreated();
     else
         await db.Database.MigrateAsync();
