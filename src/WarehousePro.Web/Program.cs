@@ -130,8 +130,9 @@ using (var scope = app.Services.CreateScope())
     else
         await db.Database.MigrateAsync();
 
-    if (app.Environment.IsDevelopment() && !await db.Departments.AnyAsync())
-        await SeedAsync(db);
+    if ((app.Environment.IsDevelopment() || provider?.Contains("Sqlite", StringComparison.OrdinalIgnoreCase) == true)
+        && !await db.Departments.AnyAsync())
+        await SeedAsync(db, app.Environment.IsDevelopment());
 
     if (!await db.Users.AnyAsync())
     {
@@ -149,7 +150,7 @@ using (var scope = app.Services.CreateScope())
 
 app.Run();
 
-static async Task SeedAsync(WarehouseDbContext db)
+static async Task SeedAsync(WarehouseDbContext db, bool seedAdmin = true)
 {
     var departments = new[]
     {
@@ -165,10 +166,13 @@ static async Task SeedAsync(WarehouseDbContext db)
     var shift = new Shift { Name="Morning", StartTime=new TimeOnly(6,0), EndTime=new TimeOnly(14,0), BreakDurationMinutes=30 };
     db.Shifts.Add(shift);
 
-    var hasher = new PasswordHasher<UserAccount>();
-    var admin = new UserAccount { Name="System Administrator", Email="admin@warehouse.local", Role=UserRole.SuperAdmin };
-    admin.PasswordHash = hasher.HashPassword(admin, "Warehouse123!");
-    db.Users.Add(admin);
+    if (seedAdmin)
+    {
+        var hasher = new PasswordHasher<UserAccount>();
+        var admin = new UserAccount { Name="System Administrator", Email="admin@warehouse.local", Role=UserRole.SuperAdmin };
+        admin.PasswordHash = hasher.HashPassword(admin, "Warehouse123!");
+        db.Users.Add(admin);
+    }
 
     var employeeNames = new[] { "Anna Larsson", "Erik Nilsson", "Sara Persson", "Jonas Berg", "Maria Karlsson", "Oskar Lund", "Elin Holm", "Mikael Åberg" };
     for (var i = 0; i < employeeNames.Length; i++)

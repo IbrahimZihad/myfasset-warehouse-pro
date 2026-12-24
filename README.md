@@ -36,3 +36,14 @@ Outside Development, PostgreSQL is mandatory. Startup runs EF Core migrations an
 ```powershell
 dotnet test tests/WarehousePro.Tests/WarehousePro.Tests.csproj
 ```
+
+## Install on Windows
+
+Run PowerShell as Administrator:
+
+```powershell
+Set-ExecutionPolicy -Scope Process Bypass
+.\scripts\Install-Windows.ps1
+```
+
+The installer creates a self-contained desktop application, stores data in SQLite under `%ProgramData%\MYFASSET`, adds a Start Menu shortcut, and opens the app at `http://localhost:5080`.
